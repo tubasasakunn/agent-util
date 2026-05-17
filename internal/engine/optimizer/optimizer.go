@@ -169,8 +169,8 @@ func strategyName(fn MutationStrategy) string {
 // knownStrategyNames は AllStrategies の関数値と名前の対応表。
 // variants.go で AllStrategies を更新したらここも同期する。
 var knownStrategyNames = map[string]MutationStrategy{
-	"json_only_hint":   AppendJSONOnlyHint,
-	"prepend_role":     PrependSystemRole,
-	"append_few_shot":  AppendFewShot,
-	"emphasize_none":   EmphasizeNoneRoute,
+	"json_only_hint":  AppendJSONOnlyHint,
+	"prepend_role":    PrependSystemRole,
+	"append_few_shot": AppendFewShot,
+	"emphasize_none":  EmphasizeNoneRoute,
 }

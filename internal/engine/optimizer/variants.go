@@ -74,4 +74,3 @@ func sameFunc(a, b MutationStrategy) bool {
 	}
 	return funcPointer(a) == funcPointer(b)
 }
-
