@@ -136,10 +136,10 @@ type AgentConfigureParams struct {
 	Reminder    *ReminderConfig    `json:"reminder,omitempty"`
 	Streaming   *StreamingConfig   `json:"streaming,omitempty"`
 	// ループパターンと拡張コンポーネント
-	Loop   *LoopConfig   `json:"loop,omitempty"`
-	Router *RouterConfig `json:"router,omitempty"`
-	Judge  *JudgeConfig  `json:"judge,omitempty"`
-	LLM    *LLMConfig    `json:"llm,omitempty"`
+	Loop         *LoopConfig         `json:"loop,omitempty"`
+	Router       *RouterConfig       `json:"router,omitempty"`
+	Judge        *JudgeConfig        `json:"judge,omitempty"`
+	LLM          *LLMConfig          `json:"llm,omitempty"`
 	Finish       *FinishConfig       `json:"finish,omitempty"`        // 3.3
 	ModelProfile *ModelProfileConfig `json:"model_profile,omitempty"` // 3.8
 }
