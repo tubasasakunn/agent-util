@@ -670,7 +670,19 @@
           "loop": { "$ref": "#/components/schemas/LoopConfig" },
           "router": { "$ref": "#/components/schemas/RouterConfig" },
           "judge": { "$ref": "#/components/schemas/JudgeConfig" },
-          "llm": { "$ref": "#/components/schemas/LLMConfig" }
+          "llm": { "$ref": "#/components/schemas/LLMConfig" },
+          "finish": { "$ref": "#/components/schemas/FinishConfig" }
+        }
+      },
+      "FinishConfig": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://github.com/ai-agent/docs/schemas/FinishConfig.json",
+        "title": "FinishConfig",
+        "description": "Auto-injection settings for the finish virtual tool (3.3). Enabled by default; LLM can choose finish(answer:) to terminate cleanly instead of falling through 'none' route.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": "boolean", "description": "false to disable. Default true." }
         }
       },
       "LLMConfig": {

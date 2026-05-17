@@ -89,6 +89,30 @@ Parameters:
 ` + "```\n\n"
 }
 
+// finishToolDef は finish 仮想ツールの定義テキストを返す (3.3)。
+// SLLM がツール選択として "finish" を呼ぶことで、明確に「答えはこれです」を
+// 通知できる。"none" 経路と異なり、引数に answer を取るので部分応答を
+// LLM 自身が明示できる。
+func finishToolDef() string {
+	return `### finish
+Indicate that the task is complete. Use this when you have the final answer ` +
+		`and want to stop calling tools. Prefer this over the "none" route ` +
+		`when you have a concrete answer to deliver.
+Parameters:
+` + "```json" + `
+{
+  "type": "object",
+  "properties": {
+    "answer": {
+      "type": "string",
+      "description": "The final answer to deliver to the user"
+    }
+  },
+  "required": ["answer"]
+}
+` + "```\n\n"
+}
+
 // coordinatorToolDef は coordinate_tasks のツール定義テキストを返す。
 func coordinatorToolDef() string {
 	return `### coordinate_tasks

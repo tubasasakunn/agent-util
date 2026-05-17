@@ -65,6 +65,8 @@ public struct AgentConfig: Sendable {
     public var loop: LoopConfig?
     public var router: RouterConfig?
     public var judge: JudgeConfig?
+    /// 3.3: finish 仮想ツールの設定。nil = Go コアデフォルト (有効)。
+    public var finish: FinishConfig?
 
     /// メインLLMドライバの設定。`LLMConfig(mode: .remote)` でラッパー委譲を有効化。
     /// `llmHandler` を指定すると、未設定でも自動的に `mode: .remote` が適用される。
@@ -131,6 +133,7 @@ public struct AgentConfig: Sendable {
         loop: LoopConfig? = nil,
         router: RouterConfig? = nil,
         judge: JudgeConfig? = nil,
+        finish: FinishConfig? = nil,
         llm: LLMConfig? = nil,
         llmHandler: LLMHandler? = nil,
         llmStreamingHandler: LLMStreamingHandler? = nil,
@@ -162,6 +165,7 @@ public struct AgentConfig: Sendable {
         self.loop = loop
         self.router = router
         self.judge = judge
+        self.finish = finish
         self.llm = llm
         self.llmHandler = llmHandler
         self.llmStreamingHandler = llmStreamingHandler
@@ -219,7 +223,8 @@ public struct AgentConfig: Sendable {
             loop: loop,
             router: router,
             judge: judge,
-            llm: effectiveLLM
+            llm: effectiveLLM,
+            finish: finish
         )
     }
 }

@@ -63,6 +63,10 @@ type Engine struct {
 	loopType        LoopType
 	routerCompleter llm.Completer // nil なら completer を使用
 	goalJudge       GoalJudge     // nil ならヒューリスティック判定
+
+	// 3.3: finish 仮想ツールの自動注入。デフォルト true。
+	// false のときはルータープロンプトに finish を出さず、選んでも error 扱い。
+	finishEnabled bool
 }
 
 // New は Engine を生成する。ツール名の重複など設定エラーは error で返す。
@@ -134,6 +138,7 @@ func New(completer llm.Completer, opts ...Option) (*Engine, error) {
 		loopType:                  cfg.loopType,
 		routerCompleter:           cfg.routerCompleter,
 		goalJudge:                 cfg.goalJudge,
+		finishEnabled:             cfg.finishEnabled,
 	}
 
 	// Skills サポートの初期化。
@@ -199,6 +204,7 @@ func (e *Engine) Fork(opts ...Option) *Engine {
 		WithDelegateMaxChars(e.delegateMaxChars),
 		WithWorkDir(e.workDir),
 		WithCoordinatorEnabled(false), // ネスト再帰防止
+		WithFinishEnabled(e.finishEnabled),
 		WithCoordinateMaxChars(e.coordinateMaxChars),
 		WithCoordinatorMaxParallelism(e.coordinatorMaxParallelism),
 		WithMaxStepRetries(e.maxStepRetries),
@@ -576,7 +582,7 @@ func (e *Engine) Run(ctx context.Context, input string) (*Result, error) {
 // isFailureReason は連続失敗としてカウントすべき Reason かを判定する。
 func isFailureReason(reason string) bool {
 	switch reason {
-	case "tool_error", "tool_not_found", "verify_failed", "permission_denied", "guard_blocked":
+	case "tool_error", "tool_not_found", "verify_failed", "permission_denied", "guard_blocked", "tool_budget_exceeded":
 		return true
 	default:
 		return false
@@ -590,6 +596,8 @@ func (e *Engine) stepWithTurn(ctx context.Context, turn int) (*LoopResult, error
 		return nil, fmt.Errorf("compaction: %w", err)
 	}
 
+	// 登録ツールが 0 のときは chat 直行 (3.3 finish は「ツール選択肢を増やす」位置づけ
+	// なので、そもそも選ぶべきツールがゼロなら router を回す意味がない)。
 	if e.registry.Len() == 0 {
 		return e.chatStep(ctx, turn)
 	}
@@ -756,6 +764,10 @@ func (e *Engine) toolStep(ctx context.Context, turn int) (*LoopResult, error) {
 	if rr.Tool == "coordinate_tasks" && e.coordinatorEnabled {
 		return e.coordinateStep(ctx, rr, usage)
 	}
+	// 3.3: finish 仮想ツールで明示的に Terminal/completed する
+	if rr.Tool == "finish" && e.finishEnabled {
+		return e.finishStep(rr, usage)
+	}
 
 	// 同一ターン内で同じスキルツールが成功済みなら直接応答へ切り替える。
 	// 「呼ぶと指示が返る」型のツールは1回呼べば十分で、
@@ -774,6 +786,13 @@ func (e *Engine) toolStep(ctx context.Context, turn int) (*LoopResult, error) {
 	t, ok := e.registry.Get(rr.Tool)
 	if !ok {
 		return e.recordToolNotFound(rr, usage), nil
+	}
+
+	// 3.2: 予算超過チェック (execution-level)。
+	// プロンプトから除外しても SLLM が頑なに削除済みツール名を呼び続けるケースで、
+	// 実行層でも弾いて明確に "budget exceeded" を返す。
+	if lr := e.checkToolBudget(rr, usage); lr != nil {
+		return lr, nil
 	}
 
 	// パーミッション + ガードチェック
@@ -815,6 +834,34 @@ func (e *Engine) recordToolNotFound(rr *routerResponse, usage *llm.Usage) *LoopR
 	e.ctxManager.Add(ToolCallMessage(callID, rr.Tool, rr.Arguments))
 	e.ctxManager.Add(ToolResultMessage(callID, errContent))
 	return &LoopResult{Kind: Continue, Reason: "tool_not_found", Usage: *usage}
+}
+
+// checkToolBudget は execution-level の予算チェック (3.2)。
+// toolBudget 超過のツール呼び出しは「Tool call denied: budget exceeded」を
+// ツール結果として履歴に積み、Continue で次ターンに進める。SLLM がプロンプト
+// から除外されたツール名を頑なに呼び続ける挙動への defensive な対策。
+// 通常はプロンプト除外 (Registry.ScopedFormatForPromptWithCalls) で十分だが、
+// 本チェックは二段目の安全網。
+func (e *Engine) checkToolBudget(rr *routerResponse, usage *llm.Usage) *LoopResult {
+	if e.toolScope == nil || len(e.toolScope.ToolBudget) == 0 || e.toolCalls == nil {
+		return nil
+	}
+	limit, hasLimit := e.toolScope.ToolBudget[rr.Tool]
+	if !hasLimit || limit <= 0 {
+		return nil
+	}
+	if e.toolCalls[rr.Tool] < limit {
+		return nil
+	}
+	e.logf("[budget] %s 予算超過 (%d/%d) — ツール呼び出しを拒否", rr.Tool, e.toolCalls[rr.Tool], limit)
+	callID := generateCallID()
+	e.ctxManager.Add(ToolCallMessage(callID, rr.Tool, rr.Arguments))
+	e.ctxManager.Add(ToolResultMessage(callID, fmt.Sprintf(
+		"Tool call denied: budget exceeded for %q (called %d times, limit %d). "+
+			"Please pick a different tool or finish.",
+		rr.Tool, e.toolCalls[rr.Tool], limit,
+	)))
+	return &LoopResult{Kind: Continue, Reason: "tool_budget_exceeded", Usage: *usage}
 }
 
 // checkToolAccess はパーミッション→ガードの順でアクセス制御を実行する。
@@ -931,6 +978,7 @@ func (e *Engine) initPromptBuilder(cfg engineConfig) {
 	reg := e.registry
 	delegateEnabled := e.delegateEnabled
 	coordinatorEnabled := e.coordinatorEnabled
+	finishEnabled := e.finishEnabled
 	toolScope := e.toolScope
 	pb.Add(Section{
 		Key:      "tools",
@@ -949,6 +997,10 @@ func (e *Engine) initPromptBuilder(cfg engineConfig) {
 			}
 			if coordinatorEnabled {
 				sb.WriteString(coordinatorToolDef())
+			}
+			// 3.3: finish 仮想ツールを常にルータープロンプトに出す
+			if finishEnabled {
+				sb.WriteString(finishToolDef())
 			}
 			return sb.String()
 		},

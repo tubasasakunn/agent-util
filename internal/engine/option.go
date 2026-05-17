@@ -46,6 +46,10 @@ type engineConfig struct {
 	loopType        LoopType
 	routerCompleter llm.Completer
 	goalJudge       GoalJudge
+
+	// 3.3: finish 仮想ツールの自動注入 (デフォルト true)。
+	// defaultEngineConfig() で true に設定される。WithFinishEnabled(false) で無効化。
+	finishEnabled bool
 }
 
 // StepEvent はエージェントループの各ステップ完了時に発火するイベント。
@@ -90,7 +94,15 @@ func defaultEngineConfig() engineConfig {
 		reminderThreshold:         defaultReminderThreshold,
 		maxStepRetries:            2,
 		maxConsecutiveFailures:    3,
+		finishEnabled:             true, // 3.3: デフォルト有効
 	}
+}
+
+// WithFinishEnabled は finish 仮想ツールの自動注入を切り替える (3.3)。
+// デフォルトは true。SLLM が「答え」を delivering できずに max_turns に当たる
+// ケースを軽減する。AgentConfig レベルでオフにしたい場合だけ false を指定。
+func WithFinishEnabled(enabled bool) Option {
+	return func(c *engineConfig) { c.finishEnabled = enabled }
 }
 
 // WithMaxTurns は1回の Run() で許可する最大ターン数を設定する。

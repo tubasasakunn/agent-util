@@ -248,6 +248,12 @@ func rebuildEngine(prev *engine.Engine, p *protocol.AgentConfigureParams, notifi
 		}
 	}
 
+	// 3.3: finish 仮想ツールのオン/オフ
+	if p.Finish != nil && p.Finish.Enabled != nil {
+		opts = append(opts, engine.WithFinishEnabled(*p.Finish.Enabled))
+		applied = append(applied, "finish")
+	}
+
 	// routerCompleter / goalJudge / loopType を引き継ぐ（configure で未指定の場合）
 	if p.Router == nil && prev.RouterCompleter() != nil {
 		opts = append(opts, engine.WithRouterCompleter(prev.RouterCompleter()))

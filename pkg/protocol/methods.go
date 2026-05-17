@@ -140,6 +140,7 @@ type AgentConfigureParams struct {
 	Router *RouterConfig `json:"router,omitempty"`
 	Judge  *JudgeConfig  `json:"judge,omitempty"`
 	LLM    *LLMConfig    `json:"llm,omitempty"`
+	Finish *FinishConfig `json:"finish,omitempty"` // 3.3
 }
 
 // LLMConfig はメイン LLM のドライバ設定。
@@ -178,6 +179,16 @@ type JudgeConfig struct {
 	//   "min_length:120" — 120 文字以上で done
 	// Name より優先度が低い。
 	Builtin string `json:"builtin,omitempty"`
+}
+
+// FinishConfig は finish 仮想ツールの自動注入設定 (3.3)。
+//
+// デフォルトで有効。ルーターには常に `finish(answer: string)` ツールが見え、
+// LLM が選ぶと answer を最終応答として Terminal/completed で返す。
+// 既存の "none" 経路はフォールバックとして維持される。
+type FinishConfig struct {
+	// Enabled は false で無効化する (デフォルト true)。
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // DelegateConfig は delegate_task サブエージェントの設定。
