@@ -8,6 +8,60 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-05-17
+
+**3.6/3.7/cmd/bench フル実装リリース**。v0.4.0 で skeleton として入れた
+ReWOO ループと DSPy 最適化器を本実装に格上げし、ベンチマーク CLI を追加。
+
+### Added
+
+#### 3.6 ReWOO ループのフル実装 (ADR-024 accepted)
+
+`LoopConfig.Type = "rewoo"` で有効化可能な ReWOO (Planner / Executor / Solver)
+ループ。LLM 呼び出しは 2 回固定 (Planner + Solver) で SLLM の暴走パターンが
+原理的に発生しない。
+
+- `internal/engine/rewoo/planner.go` (新): PlannerLLM interface + JSON plan
+  抽出 (コードフェンス対応)
+- `internal/engine/rewoo/execute.go` (拡張): DependsOn topological 実行 +
+  `#sN.result` 変数参照解決 + 循環依存検出
+- `internal/engine/rewoo/solve.go` (拡張): SolverLLM interface 化、LLM なし
+  fallback
+- `internal/engine/rewoo_loop.go` (新): Engine.rewooRun() + engineCompleteAdapter
+  + engineToolAdapter
+- `LoopTypeReWOO` 定数と "rewoo" 文字列変換
+- E2E テスト: SingleStep / ChainedSteps / InvalidPlanJSON / String
+
+#### 3.7 DSPy 最適化器のフル実装 (ADR-025 accepted)
+
+`internal/engine/optimizer.SimpleOptimizer.Compile` を本実装。seed + N
+mutation variants を全 benchmark で評価して最良を返す。
+
+- `Compile`: seed が空ならエラー / Evaluator が nil なら seed 返却 /
+  IncludeSeed と Strategies (nil で AllStrategies) で variant 生成 / スコア
+  降順で trials を返す
+- `OptimizeTrial.Strategy` フィールド (variant 元の strategy 名)
+- `BenchEvaluator` (新): Runner interface 経由で 1 case ずつ実行、
+  `bench.ScoreCase` で集計
+- `funcPointer` (reflect 経由) で strategy 関数の同定 → "seed" /
+  "json_only_hint" / "prepend_role" / "append_few_shot" / "emphasize_none"
+
+#### cmd/bench: 実 SLLM でベンチマーク CLI
+
+`go run ./cmd/bench --dataset internal/bench/testdata/api_bank_subset.jsonl`
+で 20 タスクを実 LLM で評価できる。
+
+- `--max-turns` / `--model-profile` / `--finish` / `--tool-budget` /
+  `--judge` / `--timeout` / `-v` のフラグ
+- 環境変数 `SLLM_ENDPOINT` / `SLLM_API_KEY` / `SLLM_MODEL` で接続上書き
+- サマリ: 合格率 / 平均 score / max_turns 到達率 / 経過時間
+
+### Fixed
+
+- `TestCoordinateStep_BasicParallel` の race-induced flake を解消。
+  concurrentMockCompleter (固定配列) → routingMockCompleter (router/chat
+  振り分け) に置き換え。
+
 ## [0.4.0] - 2026-05-17
 
 **SLLM 暴走対策の集中強化リリース**。「Gemma 4 E2B が削除済みツール名を呼び

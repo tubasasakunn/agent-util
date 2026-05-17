@@ -6,7 +6,7 @@ SLLM（小さい LLM）を動かすエージェントハーネスを Go で構�
 [![Go](https://img.shields.io/badge/Go-1.25.1-00ADD8?logo=go)](go.mod)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/Status-alpha-orange)](docs/VERSIONING.md)
-[![Latest](https://img.shields.io/badge/Latest-v0.4.0-blue)](CHANGELOG.md)
+[![Latest](https://img.shields.io/badge/Latest-v0.5.0-blue)](CHANGELOG.md)
 
 ルーター + 単一ツールパターン、4 段カスケードのコンテキスト縮約、
 サブエージェント委譲、PEV サイクル + Verifier、3 段 Guard、JSON-RPC over stdio
@@ -109,7 +109,7 @@ examples/         — Python / TS の利用例
 
 ## ステータス
 
-`v0.4.0` (alpha)。`0.x` の間は minor バンプで破壊的変更を許容する
+`v0.5.0` (alpha)。`0.x` の間は minor バンプで破壊的変更を許容する
 （semver 慣例）。`1.0.0` 以降で JSON-RPC API の安定化を約束する。
 
 詳細は [docs/VERSIONING.md](docs/VERSIONING.md) を参照。
