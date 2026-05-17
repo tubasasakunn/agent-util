@@ -14,6 +14,9 @@ func TestCoordinateStep_BasicParallel(t *testing.T) {
 
 	// 並列実行されるため順序不定 — 十分なレスポンスを用意する
 	// 親: router → coordinate_tasks → [子1: router→chat, 子2: router→chat] → router→chat
+	// 3.3 finish 仮想ツール導入後は親で finish が選ばれて chatStep がスキップされる
+	// 可能性もあるが、mock は固定順序のレスポンスを返すので、none → chat 経路を引き続き
+	// 検証する (mock 設計上の選択)。コア側は router が選んだ通り動くだけ。
 	mock := &concurrentMockCompleter{
 		responses: []*llm.ChatResponse{
 			// 1. 親ルーター: coordinate_tasks
@@ -33,7 +36,8 @@ func TestCoordinateStep_BasicParallel(t *testing.T) {
 		},
 	}
 
-	eng := mustNew(mock, WithTools(echoTool))
+	// 3.3 finish 仮想ツール無効化: テストは「親が none → chatStep」の旧経路を期待する
+	eng := mustNew(mock, WithTools(echoTool), WithFinishEnabled(false))
 	result, err := eng.Run(context.Background(), "run two tasks")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
