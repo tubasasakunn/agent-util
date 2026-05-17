@@ -8,6 +8,83 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-05-17
+
+**SLLM 暴走対策の集中強化リリース**。「Gemma 4 E2B が削除済みツール名を呼び
+続けて応答に到達しない」問題を SDK 利用者が一切設定せずに解決するための
+9 機能を追加。論文ベースの実装 (ReAct / Reflexion / Self-Consistency /
+ReWOO / DSPy / Constrained Decoding) を取り込んでいる。
+
+### Added
+
+#### 3.2 Execution-level toolBudget enforce (新規 hard cap)
+
+- engine.checkToolBudget — 予算超過のツール呼び出しを execute 層で拒否
+- Reason="tool_budget_exceeded" を isFailureReason に登録 (連続失敗カウント対象)
+- 既存の prompt 除外 (A1/A4) と二段構え
+
+#### 3.3 finish 仮想ツールの自動注入 (デフォルト有効)
+
+- `{"tool":"finish","arguments":{"answer":"..."}}` で Terminal/completed
+- "none" 経路と異なり追加 chatStep 不要 → ターン消費 1 で完結
+- `AgentConfig.finish: FinishConfig?` で opt-out 可能
+
+#### 3.1 LLM constraints プロトコル
+
+- `llm.execute.constraints.tool_enum` で許可ツール名を ラッパーに送信
+- json_schema / grammar フィールドも提供 (Outlines/XGrammar/json_schema_response_format
+  に変換可能)
+- Swift SDK の LLMHandlerWithConstraints が最優先 handler
+
+#### 3.4 Reflexion 流の動的 reminder
+
+- 同一ツール 2 回以上呼び出し → "you have already called X, pick a different tool"
+- 予算超過 → "tool X has reached call limit"
+- ReminderConfig.content を細かく書かなくても自動で警告が入る
+
+#### 3.5 Router Self-Consistency (Wang et al. 2022)
+
+- `RouterConfig.SelfConsistency{N, AgreementThreshold}`
+- N 並列ルーター + 多数決。同票は辞書順安定
+- 過半数に満たない場合は reasoning に注釈
+
+#### 3.6 ReWOO ループ skeleton (proposed, ADR-024)
+
+- `internal/engine/rewoo/` パッケージ
+- Plan / PlanStep / Execution 型、Executor (sequential) / Solver
+- v0.4 はスケルトン、フル実装は v0.5.0
+
+#### 3.7 DSPy 風 systemPrompt 最適化 skeleton (proposed, ADR-025)
+
+- `internal/engine/optimizer/` パッケージ
+- Optimizer / SimpleOptimizer / Evaluator interface
+- 決定論的 mutation strategies (AppendJSONOnlyHint / PrependSystemRole 等)
+- v0.4 は stub、フル実装は v0.6.0
+
+#### 3.8 ModelProfile (Gemma/Llama/Qwen 別 template)
+
+- 内蔵プロファイル: generic / gemma / llama / qwen
+- RouterJSONOnlyHint / StopTokens / StripThinkTags をモデル別に差し替え
+- `AgentConfig.modelProfile: ModelProfileConfig(name: "gemma")`
+
+#### 3.9 内蔵ベンチマーク (API-Bank サブセット)
+
+- `internal/bench/` パッケージ、testdata/api_bank_subset.jsonl に 20 タスク
+- single/chain/none/budget の 4 グループでカバレッジ確保
+- bench.ScoreCase で 0.5/0.3/0.2 加点 (contains/expected/forbidden) +
+  max_turns 超過で 0.8 倍ペナルティ
+
+### Changed
+
+- `llm.ChatRequest.Stop []string` を追加 (OpenAI 互換、ModelProfile から注入)
+- ScopedFormatForPromptWithCalls の registry signature (B 後方互換)
+
+### Architecture
+
+新規 ADR (proposed):
+- ADR-024 ReWOO loop
+- ADR-025 DSPy optimizer
+
 ## [0.3.0] - 2026-05-17
 
 利用者からの **Swift SDK 利用者視点の指摘 30 件** に対応するリリース。

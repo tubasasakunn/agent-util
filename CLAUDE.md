@@ -4,7 +4,7 @@ SLLM（小さいLLM）を動かすエージェントハーネスをGoで構築�
 
 ## バージョン
 
-- Version: `0.3.0`
+- Version: `0.4.0`
 - 真実の源: `pkg/protocol/version.go` (`protocol.LibraryVersion` 定数。JSON-RPC 仕様の `Version="2.0"` とは別物）
 - 変更履歴: [CHANGELOG.md](CHANGELOG.md)
 - バージョニング方針: [docs/VERSIONING.md](docs/VERSIONING.md)
@@ -57,6 +57,8 @@ pkg/tool/        — Tool interface、スキーマ定義
 - ADR-021: `JudgeConfig.builtin` で内蔵 GoalJudge を spec 文字列から組み立てる
 - ADR-022: `context.status` 通知に履歴イベント情報 (`last_event` / `compaction_delta`) を載せる
 - ADR-023: `llm.execute` に `session_id` と `call_index` を載せてラッパー側 KV cache を可能にする
+- ADR-024 (proposed): ReWOO ループ (Planner / Executor / Solver) を LoopType に追加する
+- ADR-025 (proposed): DSPy 風 systemPrompt 最適化器を別パッケージで提供する
 
 詳細は `/decision list` で確認。
 
