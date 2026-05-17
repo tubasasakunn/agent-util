@@ -62,6 +62,14 @@ func (c *RemoteCompleter) ChatCompletion(ctx context.Context, req *llm.ChatReque
 		SessionID: llm.SessionIDFromContext(ctx),
 		CallIndex: int(idx),
 	}
+	// 3.1: LLM 出力制約のヒントを ctx から取り出して送る
+	if cs := llm.ConstraintsFromContext(ctx); cs != nil {
+		params.Constraints = &protocol.LLMConstraints{
+			ToolEnum:   cs.ToolEnum,
+			JSONSchema: cs.JSONSchema,
+			Grammar:    cs.Grammar,
+		}
+	}
 
 	resp, err := c.server.SendRequest(execCtx, protocol.MethodLLMExecute, params)
 	if err != nil {

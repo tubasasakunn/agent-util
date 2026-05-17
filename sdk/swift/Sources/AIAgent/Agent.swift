@@ -89,6 +89,11 @@ public struct AgentConfig: Sendable {
     /// Anthropic prompt caching や ollama context の再利用判定に使う。
     public var llmHandlerWithSession: LLMHandlerWithSession?
 
+    /// `llm.execute` の SessionID/CallIndex/Constraints 全部付きハンドラ (3.1)。
+    /// 最優先のハンドラ。Outlines / XGrammar / json_schema response_format /
+    /// Anthropic tool_choice などの constrained decoding を実装したいときに使う。
+    public var llmHandlerWithConstraints: LLMHandlerWithConstraints?
+
     // MARK: - カスタムハンドラ (B1〜B4: start() 内で自動 register される)
 
     /// `Agent.start()` 内で `configure` より前に自動 register されるカスタムツール。
@@ -138,6 +143,7 @@ public struct AgentConfig: Sendable {
         llmHandler: LLMHandler? = nil,
         llmStreamingHandler: LLMStreamingHandler? = nil,
         llmHandlerWithSession: LLMHandlerWithSession? = nil,
+        llmHandlerWithConstraints: LLMHandlerWithConstraints? = nil,
         customTools: [Tool]? = nil,
         customGuards: [GuardSpec]? = nil,
         customVerifiers: [Verifier]? = nil,
@@ -170,6 +176,7 @@ public struct AgentConfig: Sendable {
         self.llmHandler = llmHandler
         self.llmStreamingHandler = llmStreamingHandler
         self.llmHandlerWithSession = llmHandlerWithSession
+        self.llmHandlerWithConstraints = llmHandlerWithConstraints
         self.customTools = customTools
         self.customGuards = customGuards
         self.customVerifiers = customVerifiers
@@ -205,6 +212,7 @@ public struct AgentConfig: Sendable {
         let hasAnyHandler = llmHandler != nil
             || llmStreamingHandler != nil
             || llmHandlerWithSession != nil
+            || llmHandlerWithConstraints != nil
         let effectiveLLM = llm ?? (hasAnyHandler ? LLMConfig(mode: .remote) : nil)
         return CoreAgentConfig(
             maxTurns: maxTurns,
@@ -288,8 +296,10 @@ public actor Agent {
 
         // configure より前に llm.execute ハンドラを差し込む
         // (configure 直後に LLM 呼び出しが走る可能性があるため)
-        // 優先順位: session 付き > streaming > 通常
-        if let h = config.llmHandlerWithSession {
+        // 優先順位: constraints 付き > session 付き > streaming > 通常
+        if let h = config.llmHandlerWithConstraints {
+            await raw.setLLMHandlerWithConstraints(h)
+        } else if let h = config.llmHandlerWithSession {
             await raw.setLLMHandlerWithSession(h)
         } else if let sh = config.llmStreamingHandler {
             await raw.setLLMStreamingHandler(sh)

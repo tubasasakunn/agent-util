@@ -247,6 +247,41 @@ actor RunObserver {
 /// ChatCompletion 呼び出しがこのハンドラ経由になる。
 public typealias LLMHandler = @Sendable (_ request: JSONValue) async throws -> JSONValue
 
+/// LLM 出力制約のヒント (3.1)。
+///
+/// ラッパー側で Outlines / XGrammar / json_schema response_format /
+/// Anthropic tool_choice などに変換し、許可されていないツール名を出さないよう
+/// LLM に強制する。
+public struct LLMConstraints: Sendable, Equatable {
+    /// 許可ツール名 + "none"。空なら制約なし。
+    public let toolEnum: [String]
+    /// 出力全体に適用する JSON Schema (生の JSON 文字列)。空なら未指定。
+    public let jsonSchema: String
+    /// 文脈自由文法 (GBNF など)。空なら未指定。
+    public let grammar: String
+
+    public init(toolEnum: [String] = [], jsonSchema: String = "", grammar: String = "") {
+        self.toolEnum = toolEnum
+        self.jsonSchema = jsonSchema
+        self.grammar = grammar
+    }
+
+    init?(json: JSONValue) {
+        guard case .object = json else { return nil }
+        let enums = json["tool_enum"]?.arrayValue?.compactMap { $0.stringValue } ?? []
+        var schema = ""
+        if let s = json["json_schema"], !s.isNull {
+            if let data = try? JSONSerialization.data(withJSONObject: s.toRaw(), options: [.fragmentsAllowed]),
+               let str = String(data: data, encoding: .utf8) {
+                schema = str
+            }
+        }
+        let g = json["grammar"]?.stringValue ?? ""
+        if enums.isEmpty && schema == "" && g == "" { return nil }
+        self.init(toolEnum: enums, jsonSchema: schema, grammar: g)
+    }
+}
+
 /// `llm.execute` の SessionID/CallIndex 付き拡張ハンドラ (E2)。
 ///
 /// ハンドラは sessionID と callIndex を受け取って、Anthropic prompt caching の
@@ -256,6 +291,17 @@ public typealias LLMHandlerWithSession = @Sendable (
     _ request: JSONValue,
     _ sessionID: String,
     _ callIndex: Int
+) async throws -> JSONValue
+
+/// `llm.execute` の SessionID/CallIndex/Constraints 全部付きハンドラ (3.1)。
+///
+/// LLMHandlerWithSession + constraints (ToolEnum / JSONSchema / Grammar)。
+/// 制約ヒントはラッパーが対応していない場合は無視しても OK (best-effort)。
+public typealias LLMHandlerWithConstraints = @Sendable (
+    _ request: JSONValue,
+    _ sessionID: String,
+    _ callIndex: Int,
+    _ constraints: LLMConstraints?
 ) async throws -> JSONValue
 
 /// `llm.execute` のストリーミング版ハンドラ (E1)。
@@ -298,6 +344,7 @@ public actor RawAgent {
     private var phaseCallback: PhaseCallback?
     private var llmHandler: LLMHandler?
     private var llmHandlerWithSession: LLMHandlerWithSession?
+    private var llmHandlerWithConstraints: LLMHandlerWithConstraints?
     private var llmStreamingHandler: LLMStreamingHandler?
     private let observer = RunObserver()
 
@@ -483,6 +530,20 @@ public actor RawAgent {
         if handler != nil {
             self.llmHandler = nil
             self.llmStreamingHandler = nil
+            self.llmHandlerWithConstraints = nil
+        }
+    }
+
+    /// `llm.execute` の SessionID/CallIndex/Constraints 全部付きハンドラを登録 (3.1)。
+    ///
+    /// 最も優先順位の高いハンドラ。ラッパー側で Outlines / XGrammar など
+    /// constrained decoding を行いたい場合に使う。
+    public func setLLMHandlerWithConstraints(_ handler: LLMHandlerWithConstraints?) {
+        self.llmHandlerWithConstraints = handler
+        if handler != nil {
+            self.llmHandler = nil
+            self.llmStreamingHandler = nil
+            self.llmHandlerWithSession = nil
         }
     }
 
@@ -696,8 +757,24 @@ public actor RawAgent {
         let request = params["request"] ?? .object([:])
         let sessionID = params["session_id"]?.stringValue ?? ""
         let callIndex = params["call_index"]?.intValue ?? 0
+        // 3.1: 制約ヒントを取り出す
+        let constraints: LLMConstraints? = {
+            guard let c = params["constraints"] else { return nil }
+            return LLMConstraints(json: c)
+        }()
 
-        // E2: session 情報付き handler が一番優先
+        // 3.1: 制約付きハンドラが最優先
+        if let cHandler = llmHandlerWithConstraints {
+            let response = try await cHandler(request, sessionID, callIndex, constraints)
+            if case .object = response {} else {
+                throw AgentError(
+                    "llm handler with constraints must return a JSON object (OpenAI-style ChatResponse)"
+                )
+            }
+            return .object(["response": response])
+        }
+
+        // E2: session 情報付き handler
         if let sHandler = llmHandlerWithSession {
             let response = try await sHandler(request, sessionID, callIndex)
             if case .object = response {} else {

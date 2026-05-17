@@ -320,6 +320,34 @@ type LLMExecuteParams struct {
 	// CallIndex は同一 agent.run の中で何回目の llm.execute かを示す (0 始まり)。
 	// SessionID と組み合わせて「最初の prefix が同じならキャッシュ」を判定できる。
 	CallIndex int `json:"call_index,omitempty"`
+	// Constraints は ai-agent 独自フィールドで、ラッパー側が LLM 出力を制約するための
+	// ヒント (3.1)。OpenAI 互換 ChatRequest の外に置く理由は「OpenAI 互換 API は
+	// この情報を持たない」ため透過させず、ラッパーが Outlines / XGrammar /
+	// Anthropic tool_choice / ollama grammar に変換するための独立フィールド。
+	// 適用は best-effort: ラッパーが対応していない場合は無視されても良い。
+	Constraints *LLMConstraints `json:"constraints,omitempty"`
+}
+
+// LLMConstraints はラッパー側で LLM 出力を制約するための独自フィールド (3.1)。
+//
+// ai-agent は「現在のターンで許可されているツール名」「JSON schema」「文脈自由文法」
+// のいずれかを送る。ラッパーは自身が叩く LLM SDK の機能 (Outlines / XGrammar /
+// json_schema / tool_choice) に変換して LLM に強制する。
+type LLMConstraints struct {
+	// ToolEnum は許可されたツール名のリスト + "none"。
+	// router ステップで、予算超過したツールや toolScope で除外したツールを
+	// 含まない完全な許可集合。空リストは「ツール選択なし、自然言語応答のみ」。
+	// nil なら未指定 (ラッパーは制約を適用しない)。
+	ToolEnum []string `json:"tool_enum,omitempty"`
+	// JSONSchema は LLM 出力全体を JSON Schema で制約する。
+	// router ステップでの routerResponse スキマ
+	//   {"tool":"<enum>", "arguments":{...}, "reasoning":"..."}
+	// など。Outlines / XGrammar / json_schema response_format に変換される。
+	// json.RawMessage で透過させて将来の Schema 拡張に追従。
+	JSONSchema json.RawMessage `json:"json_schema,omitempty"`
+	// Grammar はラッパー側で文脈自由文法を解釈するための文字列 (例: GBNF)。
+	// llama.cpp / WebLLM など特定ランタイム向けの最後の手段。
+	Grammar string `json:"grammar,omitempty"`
 }
 
 // LLMExecuteResult は llm.execute の結果。

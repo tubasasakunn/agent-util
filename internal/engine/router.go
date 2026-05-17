@@ -25,6 +25,9 @@ func (e *Engine) routerStep(ctx context.Context) (*routerResponse, *llm.Usage, e
 		ResponseFormat: &llm.ResponseFormat{Type: "json_object"},
 	}
 
+	// 3.1: ラッパー側 LLM 出力制約のヒントを ctx に載せる
+	ctx = llm.WithConstraints(ctx, e.buildRouterConstraints())
+
 	var resp *llm.ChatResponse
 	var err error
 	if e.routerCompleter != nil {
@@ -58,6 +61,71 @@ func (e *Engine) buildRouterMessages() []llm.Message {
 	msgs = append(msgs, SystemMessage(routerSys))
 	msgs = append(msgs, history...)
 	return msgs
+}
+
+// buildRouterConstraints は現在の許可ツールセットを LLM 出力制約として返す (3.1)。
+//
+// ラッパー側 LLM は Outlines / XGrammar / json_schema response_format /
+// Anthropic tool_choice などに変換して、許可されていないツール名を出さないよう
+// LLM に強制できる。これにより SLLM が削除済み/予算超過のツール名を呼び続ける
+// 暴走パターンを物理的に塞ぐ。
+//
+// llm.execute 経由 (mode=remote) でないラッパーには届かないが、prompt 除外
+// (ScopedFormatForPromptWithCalls) との併用で十分機能する。
+func (e *Engine) buildRouterConstraints() *llm.Constraints {
+	// 登録ツールから許可ツール名を集める (toolBudget 適用後)
+	allowed := make([]string, 0)
+	defs := e.registry.Definitions()
+	budget := map[string]int{}
+	maxTools := 0
+	includeAlways := map[string]bool{}
+	if e.toolScope != nil {
+		budget = e.toolScope.ToolBudget
+		maxTools = e.toolScope.MaxTools
+		includeAlways = e.toolScope.IncludeAlways
+	}
+	for _, d := range defs {
+		// 予算超過ツールは除外
+		if limit, ok := budget[d.Name]; ok && limit > 0 && e.toolCalls != nil {
+			if e.toolCalls[d.Name] >= limit {
+				continue
+			}
+		}
+		allowed = append(allowed, d.Name)
+	}
+	// maxTools 制限を適用 (includeAlways を先に確保するシンプル版)
+	if maxTools > 0 && len(allowed) > maxTools {
+		filtered := []string{}
+		// includeAlways に入っているものを先に
+		for _, n := range allowed {
+			if includeAlways[n] {
+				filtered = append(filtered, n)
+			}
+		}
+		// 残りで枠を埋める
+		for _, n := range allowed {
+			if includeAlways[n] {
+				continue
+			}
+			if len(filtered) >= maxTools {
+				break
+			}
+			filtered = append(filtered, n)
+		}
+		allowed = filtered
+	}
+	// バーチャルツールを追加
+	if e.delegateEnabled {
+		allowed = append(allowed, "delegate_task")
+	}
+	if e.coordinatorEnabled {
+		allowed = append(allowed, "coordinate_tasks")
+	}
+	if e.finishEnabled {
+		allowed = append(allowed, "finish")
+	}
+	allowed = append(allowed, "none")
+	return &llm.Constraints{ToolEnum: allowed}
 }
 
 // delegateToolDef は delegate_task のツール定義テキストを返す。

@@ -721,6 +721,34 @@
           "call_index": {
             "type": "integer",
             "description": "Sequential index of this llm.execute within a single agent.run."
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/LLMConstraints",
+            "description": "ai-agent specific output constraints hint for wrapper-side guided decoding (3.1)."
+          }
+        }
+      },
+      "LLMConstraints": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://github.com/ai-agent/docs/schemas/LLMConstraints.json",
+        "title": "LLMConstraints",
+        "description": "Optional output constraints applied by the wrapper (Outlines / XGrammar / json_schema / tool_choice). Best-effort: wrapper may ignore if unsupported.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "tool_enum": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Allowed tool names for the current router step + 'none'."
+          },
+          "json_schema": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "JSON Schema constraining the whole LLM output."
+          },
+          "grammar": {
+            "type": "string",
+            "description": "Context-free grammar (e.g. GBNF) for wrappers that support it."
           }
         }
       },
