@@ -178,17 +178,44 @@ public struct RouterConfig: Sendable, Codable {
     public var endpoint: String?
     public var model: String?
     public var apiKey: String?
+    /// 3.5: Router self-consistency。N>=2 で N 並列サンプリング + 多数決。
+    public var selfConsistency: SelfConsistencyConfig?
 
-    public init(endpoint: String? = nil, model: String? = nil, apiKey: String? = nil) {
+    public init(
+        endpoint: String? = nil,
+        model: String? = nil,
+        apiKey: String? = nil,
+        selfConsistency: SelfConsistencyConfig? = nil
+    ) {
         self.endpoint = endpoint
         self.model = model
         self.apiKey = apiKey
+        self.selfConsistency = selfConsistency
     }
 
     enum CodingKeys: String, CodingKey {
         case endpoint
         case model
         case apiKey = "api_key"
+        case selfConsistency = "self_consistency"
+    }
+}
+
+/// Router self-consistency 設定 (3.5)。N 並列ルーターで多数決を取る。
+public struct SelfConsistencyConfig: Sendable, Codable {
+    /// サンプリング回数。0/1 で無効。推奨: 3 or 5。
+    public var n: Int?
+    /// 確定とみなす最低支持率 (0.0〜1.0)。0 で「過半数」(0.5 超過)。
+    public var agreementThreshold: Double?
+
+    public init(n: Int? = nil, agreementThreshold: Double? = nil) {
+        self.n = n
+        self.agreementThreshold = agreementThreshold
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case n
+        case agreementThreshold = "agreement_threshold"
     }
 }
 

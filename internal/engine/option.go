@@ -53,6 +53,9 @@ type engineConfig struct {
 
 	// 3.8: モデル別 prompt / parser プロファイル。nil なら GenericProfile。
 	modelProfile *ModelProfile
+
+	// 3.5: ルーター self-consistency。nil で無効。
+	selfConsistency *SelfConsistencyConfig
 }
 
 // StepEvent はエージェントループの各ステップ完了時に発火するイベント。
@@ -112,6 +115,12 @@ func WithFinishEnabled(enabled bool) Option {
 // nil なら GenericProfile (調整なし) として扱う。
 func WithModelProfile(p *ModelProfile) Option {
 	return func(c *engineConfig) { c.modelProfile = p }
+}
+
+// WithSelfConsistency はルーター self-consistency を設定する (3.5)。
+// nil で無効化。
+func WithSelfConsistency(sc *SelfConsistencyConfig) Option {
+	return func(c *engineConfig) { c.selfConsistency = sc }
 }
 
 // WithMaxTurns は1回の Run() で許可する最大ターン数を設定する。

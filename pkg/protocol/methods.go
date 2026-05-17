@@ -166,6 +166,24 @@ type RouterConfig struct {
 	Endpoint string `json:"endpoint,omitempty"`
 	Model    string `json:"model,omitempty"`
 	APIKey   string `json:"api_key,omitempty"`
+	// SelfConsistency は Wang et al. 2022 の self-consistency パターン (3.5)。
+	// N 回サンプリングして tool 選択の多数決を取る。SLLM のルーター精度を上げる。
+	SelfConsistency *SelfConsistencyConfig `json:"self_consistency,omitempty"`
+}
+
+// SelfConsistencyConfig はルーターの self-consistency 設定 (3.5)。
+//
+// N>=2 でルーター呼び出しを N 回並列実行し、tool 選択の多数決を取る。
+// 同点の場合は最初に出たものを採用 (順序安定)。コスト N 倍、レイテンシは
+// 並列実行なので 1 回分に近い (LLM サーバの並列処理能力に依存)。
+type SelfConsistencyConfig struct {
+	// N はサンプリング回数。0/1 なら無効 (従来通り 1 回呼び出し)。推奨: 3 or 5。
+	N int `json:"n,omitempty"`
+	// AgreementThreshold は「多数決成立」の最低支持率 (0.0〜1.0)。
+	// 例: 0.6 なら 5 サンプル中 3 票 (=60%) で確定。これに満たないときは
+	// 最大票の候補を採用するが、一致しないことを reasoning に明記する。
+	// 0 ならデフォルト (0.5 超過、つまり過半数)。
+	AgreementThreshold float64 `json:"agreement_threshold,omitempty"`
 }
 
 // JudgeConfig は agent.configure でゴール判定器を有効化する設定。

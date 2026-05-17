@@ -904,7 +904,20 @@
         "properties": {
           "endpoint": { "type": "string" },
           "model": { "type": "string" },
-          "api_key": { "type": "string" }
+          "api_key": { "type": "string" },
+          "self_consistency": { "$ref": "#/components/schemas/SelfConsistencyConfig" }
+        }
+      },
+      "SelfConsistencyConfig": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://github.com/ai-agent/docs/schemas/SelfConsistencyConfig.json",
+        "title": "SelfConsistencyConfig",
+        "description": "Router self-consistency: sample N times and majority-vote on tool choice (3.5).",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "n": { "type": "integer", "description": "Sample count (>=2 to enable)." },
+          "agreement_threshold": { "type": "number", "description": "Support ratio threshold for majority (0.0-1.0). 0 means strict majority (>0.5)." }
         }
       },
       "JudgeConfig": {

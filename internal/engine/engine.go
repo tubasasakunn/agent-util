@@ -71,6 +71,9 @@ type Engine struct {
 	// 3.8: モデル別の prompt / parser / stop プロファイル。
 	// nil なら GenericProfile (調整なし)。
 	modelProfile *ModelProfile
+
+	// 3.5: ルーター self-consistency。nil または N<=1 で無効。
+	selfConsistency *SelfConsistencyConfig
 }
 
 // New は Engine を生成する。ツール名の重複など設定エラーは error で返す。
@@ -144,6 +147,7 @@ func New(completer llm.Completer, opts ...Option) (*Engine, error) {
 		goalJudge:                 cfg.goalJudge,
 		finishEnabled:             cfg.finishEnabled,
 		modelProfile:              cfg.modelProfile,
+		selfConsistency:           cfg.selfConsistency,
 	}
 
 	// Skills サポートの初期化。

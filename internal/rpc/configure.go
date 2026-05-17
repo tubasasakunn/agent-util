@@ -260,6 +260,15 @@ func rebuildEngine(prev *engine.Engine, p *protocol.AgentConfigureParams, notifi
 		applied = append(applied, "model_profile")
 	}
 
+	// 3.5: Router self-consistency
+	if p.Router != nil && p.Router.SelfConsistency != nil && p.Router.SelfConsistency.N > 1 {
+		opts = append(opts, engine.WithSelfConsistency(&engine.SelfConsistencyConfig{
+			N:                  p.Router.SelfConsistency.N,
+			AgreementThreshold: p.Router.SelfConsistency.AgreementThreshold,
+		}))
+		applied = append(applied, "router.self_consistency")
+	}
+
 	// routerCompleter / goalJudge / loopType を引き継ぐ（configure で未指定の場合）
 	if p.Router == nil && prev.RouterCompleter() != nil {
 		opts = append(opts, engine.WithRouterCompleter(prev.RouterCompleter()))

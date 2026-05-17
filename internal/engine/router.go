@@ -32,35 +32,18 @@ func (e *Engine) routerStep(ctx context.Context) (*routerResponse, *llm.Usage, e
 	// 3.1: ラッパー側 LLM 出力制約のヒントを ctx に載せる
 	ctx = llm.WithConstraints(ctx, e.buildRouterConstraints())
 
-	var resp *llm.ChatResponse
-	var err error
-	if e.routerCompleter != nil {
-		// 専用ルーターLLMが設定されている場合は直接呼び出す（streaming不要）
-		resp, err = e.routerCompleter.ChatCompletion(ctx, req)
-	} else {
-		// デフォルト: e.complete を使う（streaming対応を維持）
-		resp, err = e.complete(ctx, req, 0)
-	}
-	if err != nil {
-		return nil, nil, fmt.Errorf("router step: %w", err)
+	// 3.5: self-consistency が有効ならルーター N 並列実行 + 多数決
+	if e.selfConsistency != nil && e.selfConsistency.N > 1 {
+		return e.runRouterSelfConsistency(ctx, req, e.selfConsistency)
 	}
 
-	// 3.8: <think>...</think> ブロック (Qwen / DeepSeek-R1 系) を strip
-	if e.modelProfile != nil && e.modelProfile.StripThinkTags && len(resp.Choices) > 0 {
-		stripped := stripThinkTags(resp.Choices[0].Message.ContentString())
-		resp.Choices[0].Message.Content = llm.StringPtr(stripped)
+	// 通常経路: 1 回呼び出し
+	s := e.runRouterOnce(ctx, req)
+	if s.err != nil {
+		// usage は失敗時でも返したい (リトライ判定用)
+		return nil, s.usage, fmt.Errorf("router step: %w", s.err)
 	}
-
-	var rr routerResponse
-	if err := llm.ParseContent(resp, &rr); err != nil {
-		return nil, &resp.Usage, &RouterParseError{Cause: err}
-	}
-
-	if rr.Tool == "" {
-		rr.Tool = "none"
-	}
-
-	return &rr, &resp.Usage, nil
+	return s.rr, s.usage, nil
 }
 
 // buildRouterMessages はルーター用のメッセージリストを構築する。
