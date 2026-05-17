@@ -12,28 +12,21 @@ func TestCoordinateStep_BasicParallel(t *testing.T) {
 	// 2つのタスクを並列実行し、結果が集約される
 	echoTool := newMockTool("echo", "Echoes")
 
-	// 並列実行されるため順序不定 — 十分なレスポンスを用意する
-	// 親: router → coordinate_tasks → [子1: router→chat, 子2: router→chat] → router→chat
-	// 3.3 finish 仮想ツール導入後は親で finish が選ばれて chatStep がスキップされる
-	// 可能性もあるが、mock は固定順序のレスポンスを返すので、none → chat 経路を引き続き
-	// 検証する (mock 設計上の選択)。コア側は router が選んだ通り動くだけ。
-	mock := &concurrentMockCompleter{
-		responses: []*llm.ChatResponse{
+	// 並列実行されるため、子1 と子2 が router/chat レスポンスを取り違える flake を
+	// 避けるため、routingMockCompleter で「子の router は固定で none、子の chat は
+	// 固定で result」、親は parentResponses で順序通り返す形に分離する。
+	mock := &routingMockCompleter{
+		parentResponses: []*llm.ChatResponse{
 			// 1. 親ルーター: coordinate_tasks
 			chatResponse(`{"tool":"coordinate_tasks","arguments":{"tasks":[{"id":"t1","task":"task one"},{"id":"t2","task":"task two"}]},"reasoning":"parallel"}`),
-			// 2. 子1 ルーター: none
-			chatResponse(`{"tool":"none","arguments":{},"reasoning":"direct"}`),
-			// 3. 子1 chatStep
-			makeResponse("result one", llm.Usage{TotalTokens: 10}),
-			// 4. 子2 ルーター: none
-			chatResponse(`{"tool":"none","arguments":{},"reasoning":"direct"}`),
-			// 5. 子2 chatStep
-			makeResponse("result two", llm.Usage{TotalTokens: 10}),
-			// 6. 親ルーター: none
+			// 2. 親ルーター: none (子完了後)
 			chatResponse(`{"tool":"none","arguments":{},"reasoning":"done"}`),
-			// 7. 親 chatStep
+			// 3. 親 chatStep
 			makeResponse("Both tasks completed.", llm.Usage{}),
 		},
+		// 子はすべて router=none、chat=result で固定 (両子で共通)
+		childRouterResp: chatResponse(`{"tool":"none","arguments":{},"reasoning":"direct"}`),
+		childChatResp:   makeResponse("subtask result", llm.Usage{TotalTokens: 10}),
 	}
 
 	// 3.3 finish 仮想ツール無効化: テストは「親が none → chatStep」の旧経路を期待する
