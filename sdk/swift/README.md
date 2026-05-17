@@ -29,10 +29,11 @@ Python と同じ感覚 (`fork()` / `branch()` / `batch()` / `search()` / `contex
 12. [フォーク / ブランチ / バッチ](#フォーク--ブランチ--バッチ)
 13. [RAG 検索 / 会話要約](#rag-検索--会話要約)
 14. [小型モデル向けチューニング指針](#小型モデル向けチューニング指針-h4)
-15. [JSONValue リファレンス](#jsonvalue-リファレンス)
-16. [エラーハンドリング](#エラーハンドリング)
-17. [テスト](#テスト)
-18. [実装メモ](#実装メモ)
+15. [SLLM 暴走対策の 9 機能 (v0.4 / v0.5)](#sllm-暴走対策の-9-機能-v04--v05)
+16. [JSONValue リファレンス](#jsonvalue-リファレンス)
+17. [エラーハンドリング](#エラーハンドリング)
+18. [テスト](#テスト)
+19. [実装メモ](#実装メモ)
 
 ## TL;DR
 
@@ -1030,6 +1031,205 @@ Phase 3-1 で予定している `defaultJudge` が実装されるまでは利用
 | Gemma 4 E2B (local)   | `http://localhost:8080/v1/chat/completions`| 10            | このリポジトリの主用       |
 | Qwen2.5-3B (ollama)   | `http://localhost:11434/v1/chat/completions`| 10            | ollama デフォルトでも動作  |
 | Llama-3.2-3B (ollama) | `http://localhost:11434/v1/chat/completions`| 8             | finish 検出弱め、judge 厚く |
+
+## SLLM 暴走対策の 9 機能 (v0.4 / v0.5)
+
+「Gemma 4 E2B が削除済みツール名を呼び続けて応答に到達しない」問題への
+9 つの対策が SDK 利用者の設定 1 行 (or デフォルト有効) で動く。
+
+### 全体マップ
+
+| # | 機能 | デフォルト | 設定例 |
+| --- | --- | --- | --- |
+| 3.1 | LLM constraints プロトコル | (ラッパー依存) | `llmHandlerWithConstraints` |
+| 3.2 | Execution-level toolBudget enforce | 自動 | `ToolScopeConfig(toolBudget: ["shell": 1])` |
+| 3.3 | finish 仮想ツール自動注入 | **有効** | `FinishConfig(enabled: false)` で opt-out |
+| 3.4 | Reflexion 流の動的 reminder | **有効** | (自動) |
+| 3.5 | Router Self-Consistency | 無効 | `RouterConfig(selfConsistency: SelfConsistencyConfig(n: 3))` |
+| 3.6 | ReWOO ループ | 無効 (ReAct がデフォルト) | `LoopConfig(type: "rewoo")` |
+| 3.7 | DSPy 風 systemPrompt 最適化 | (利用者が呼ぶ) | `internal/engine/optimizer` |
+| 3.8 | ModelProfile (Gemma/Llama/Qwen) | "generic" | `ModelProfileConfig(name: "gemma")` |
+| 3.9 | 内蔵 benchmark (API-Bank サブセット) | — | `cmd/bench` CLI |
+
+### 3.1 LLM constraints プロトコル
+
+ラッパー側 (handler) で Outlines / XGrammar / Anthropic tool_choice などの
+constrained decoding を行いたい場合、`LLMHandlerWithConstraints` が `(request,
+sessionID, callIndex, constraints)` を受け取る。constraints は ai-agent 独自
+フィールドとして `llm.execute.constraints` に乗せられ、`tool_enum` (許可ツール
+名 + "none") / `jsonSchema` / `grammar` を持つ。
+
+```swift
+let strict: LLMHandlerWithConstraints = { request, _, _, constraints in
+    // constraints?.toolEnum を Outlines / Anthropic tool_choice に変換して LLM に強制
+    if let allowed = constraints?.toolEnum {
+        print("router can only choose from:", allowed)
+    }
+    return try await myLLM(request)
+}
+
+let agent = Agent(config: AgentConfig(
+    binary: "./agent",
+    llmHandlerWithConstraints: strict
+))
+```
+
+優先順位: **WithConstraints > WithSession > Streaming > 通常**。ラッパーが
+constraints を無視しても安全に動作する (best-effort)。
+
+### 3.2 Execution-level toolBudget enforce
+
+`ToolScopeConfig.toolBudget` で「同一ツール N 回まで」の hard cap。プロンプト
+除外 (A1/A4) で削っても SLLM が無視して呼び出してきた場合、execute 層でも
+弾いて `"Tool call denied: budget exceeded"` をツール結果として履歴に積む。
+
+```swift
+let agent = Agent(config: AgentConfig(
+    binary: "./agent",
+    toolScope: ToolScopeConfig(toolBudget: ["shell": 1, "fetch": 3])
+))
+```
+
+### 3.3 finish 仮想ツール (デフォルト有効)
+
+LLM が `{"tool":"finish","arguments":{"answer":"..."}}` を選ぶと、追加 chatStep
+なしで Terminal/completed として answer をそのまま最終応答にする。"none" 経路
+よりターン消費が 1 少ない。
+
+```swift
+// 明示無効化:
+let agent = Agent(config: AgentConfig(
+    binary: "./agent",
+    finish: FinishConfig(enabled: false)
+))
+```
+
+### 3.4 Reflexion 流の動的 reminder (自動)
+
+ループ中に「同一ツールを 2 回以上呼ばれた」「予算超過したツールがある」を検出
+すると、`ReminderConfig.content` のベース文に下記のような警告が自動追記される:
+
+```
+Note: you have already called "shell" in this run. Avoid repeating it — pick a different tool or call finish.
+```
+
+利用者は `ReminderConfig` を細かく書かなくても暴走を抑えられる。
+
+### 3.5 Router Self-Consistency
+
+ルーターステップを N 回並列サンプリング → tool 選択の多数決。SLLM のルーター
+精度を上げる古典的手法 (Wang et al. 2022, arXiv:2203.11171)。
+
+```swift
+let agent = Agent(config: AgentConfig(
+    binary: "./agent",
+    router: RouterConfig(
+        selfConsistency: SelfConsistencyConfig(n: 3, agreementThreshold: 0.6)
+    )
+))
+```
+
+- 同票の場合は辞書順で安定
+- 過半数に満たない場合は `reasoning` に注釈を付ける
+- コスト N 倍、レイテンシは LLM サーバの並列処理能力に依存
+
+### 3.6 ReWOO ループ
+
+`LoopConfig.type = "rewoo"` で有効化。Planner (LLM 1 回) → Executor (依存解決
++ `#sN.result` 変数参照展開) → Solver (LLM 1 回) の 3 段固定。**LLM 呼び出しが
+2 回固定** で、SLLM の暴走パターン (同じツールを呼び続ける、削除済みツールを
+選び続ける) が原理的に発生しない。
+
+```swift
+let agent = Agent(config: AgentConfig(
+    binary: "./agent",
+    loop: LoopConfig(type: "rewoo"),
+    customTools: [/* ... */]
+))
+```
+
+Plan の例 (Planner が出力する JSON):
+
+```jsonc
+{
+  "steps": [
+    {"id": "s1", "tool": "fetch", "arguments": {"url": "https://example.com"}, "depends_on": []},
+    {"id": "s2", "tool": "summarize", "arguments": {"text": "#s1.result"}, "depends_on": ["s1"]}
+  ]
+}
+```
+
+- `#s1.result` は Executor が s1 の実行結果に置換
+- 循環依存は実行前に検出してエラー
+- v0.5 では順次実行 (並列実行は将来拡張)
+
+### 3.7 DSPy 風 systemPrompt 最適化
+
+`internal/engine/optimizer` で seed prompt から N 個の variant を機械生成し、
+benchmark で評価して最良を返す。LLM rewrite を使わない決定論版で軽量。
+
+```swift
+// Go 側のツール。Swift SDK からは現状直接呼ばない (cmd/bench 経由か
+// 利用者が Go プログラムを書く想定)。将来 SDK ラッパーを追加予定。
+```
+
+内蔵 mutation strategy:
+- `AppendJSONOnlyHint` — JSON のみ強調
+- `PrependSystemRole` — "You are a precise JSON router." を冒頭追加
+- `AppendFewShot` — few-shot 例を末尾追加
+- `EmphasizeNoneRoute` — "none" 選択強調
+
+### 3.8 ModelProfile (Gemma / Llama / Qwen)
+
+各モデルの「JSON mode が効きやすいプロンプト書式」「停止トークン」「thinking
+タグの有無」を切り替え。
+
+```swift
+let agent = Agent(config: AgentConfig(
+    binary: "./agent",
+    modelProfile: ModelProfileConfig(name: "gemma")  // generic | gemma | llama | qwen
+))
+```
+
+| プロファイル | 効果 |
+| --- | --- |
+| `generic` | デフォルト、調整なし |
+| `gemma` | JSON 出力強調文を Gemma 向けに |
+| `llama` | より強い JSON 命令 + Stop=`<|eot_id|>` |
+| `qwen` | `/no_think` hint + `<think>...</think>` strip |
+
+### 3.9 内蔵 benchmark + cmd/bench CLI
+
+`internal/bench/testdata/api_bank_subset.jsonl` に 20 タスク同梱 (single ×8 /
+chain ×6 / none ×3 / budget ×3)。`cmd/bench` で実 SLLM 評価:
+
+```bash
+go build -o agent ./cmd/agent
+go run ./cmd/bench \
+    --dataset internal/bench/testdata/api_bank_subset.jsonl \
+    --max-turns 8 \
+    --model-profile gemma \
+    --tool-budget shell:1 \
+    --judge min_length:30 \
+    -v
+```
+
+出力:
+
+```
+[pass] single-1 (1.000)
+[FAIL] chain-3 (0.500)
+...
+=== Summary ===
+Cases:         20
+Passed:        14 (70.0%)
+Avg score:     0.823
+Max-turns hit: 2 (10.0%)
+Elapsed:       1m23s
+```
+
+スコア式: `contains_any_of` 0.5 + `expected_tools` 全部呼ばれた 0.3 +
+`forbidden_tools` 不呼び出し 0.2 + `max_turns` 超過で 0.8 倍ペナルティ。
 
 ## JSONValue リファレンス
 

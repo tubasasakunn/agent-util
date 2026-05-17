@@ -414,9 +414,28 @@ npm test
 
 MIT (ai-agent 本体と同じ)。
 
+## v0.3.0 〜 v0.5.0 のプロトコル拡張について
+
+v0.3.0 〜 v0.5.0 で Go コア側の JSON-RPC プロトコルが大幅に拡張された
+(`server.info` / `context.status` 追加 / `llm.execute.session_id` /
+`tool_budget` / `JudgeConfig.builtin` / `FinishConfig` /
+`ModelProfileConfig` / `RouterConfig.self_consistency` /
+`LoopConfig.type = "rewoo"` / `LLMConstraints` / `max_turns` 正常リターン)。
+詳細は [CHANGELOG.md](../../CHANGELOG.md) と兄弟 SDK の README 参照。
+
+**Browser SDK はそもそも Go コアに接続しない** (純 TS でエージェントループを
+ブラウザ内で動かす設計、スタンドアロン構成) ので、これらプロトコル拡張は
+直接の影響を受けない。バージョン番号だけ v0.5.0 に揃える。
+
+将来 Browser SDK が WebSocket / SSE 経由で Go コアに接続するモードを持つ場合、
+そのタイミングで Browser 用の `server.info` ハンドシェイクと
+LoopType=ReWOO 対応を追加予定。
+
 ## 参考
 
+- [`../../CHANGELOG.md`](../../CHANGELOG.md) — v0.3.0 の全変更
 - [`../README.md`](../README.md) — SDK 全体のハブ
 - [`../js/`](../js/) — 兄弟 Node SDK
+- [`../swift/`](../swift/) — v0.3.0 で大幅拡張された Swift SDK
 - [WebLLM 公式](https://github.com/mlc-ai/web-llm) — ベースの LLM ランタイム
 - [WebGPU API](https://developer.mozilla.org/en-US/docs/Web/API/WebGPU_API)

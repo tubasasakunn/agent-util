@@ -11,8 +11,40 @@ SLLM（小さい LLM）を動かすエージェントハーネスを Go で構�
 ルーター + 単一ツールパターン、4 段カスケードのコンテキスト縮約、
 サブエージェント委譲、PEV サイクル + Verifier、3 段 Guard、JSON-RPC over stdio
 によるラッパー統合といったエージェントハーネスの主要要素を 1 バイナリに集約する。
-ラッパーからのカスタムツール / Guard / Verifier 登録に対応し、Python と
-TypeScript の公式 SDK を提供する。
+ラッパーからのカスタムツール / Guard / Verifier 登録に対応し、Python /
+TypeScript / Swift の公式 SDK を提供する。
+
+### SLLM 暴走対策の主要機能 (v0.4 / v0.5)
+
+| カテゴリ | 機能 | 概要 |
+| --- | --- | --- |
+| ループ制御 | **toolBudget** (3.2) | 同一ツール N 回までの hard cap (prompt 除外 + execute 層 deny の二段構え) |
+| ループ制御 | **finish 仮想ツール** (3.3) | `{"tool":"finish","arguments":{"answer":"..."}}` で Terminal/completed 即時 (デフォルト有効) |
+| ループ制御 | **動的 reminder** (3.4) | 同一ツール 2 回以上 / 予算超過で自動警告 |
+| ループ制御 | **内蔵 GoalJudge** (A2) | `judge: { builtin: "min_length:30" }` で応答長 / キーワード判定 |
+| 精度向上 | **constraints プロトコル** (3.1) | `LLMConstraints` (tool_enum / json_schema / grammar) でラッパー側 constrained decoding |
+| 精度向上 | **Router Self-Consistency** (3.5) | ルーター N 並列 + 多数決 (Wang et al. 2022) |
+| 精度向上 | **ModelProfile** (3.8) | Gemma / Llama / Qwen 別プロンプト + Stop tokens + thinking tag strip |
+| アーキ | **ReWOO loop** (3.6) | `loop: { type: "rewoo" }` で Planner / Executor / Solver の 3 段 (LLM 呼び出し 2 回固定) |
+| 最適化 | **DSPy 最適化器** (3.7) | seed prompt + N mutation × benchmark でベスト探索 |
+| 計測 | **`cmd/bench`** (3.9) | 同梱の API-Bank サブセット 20 タスクを実 SLLM で評価 |
+
+詳細は [CHANGELOG.md](CHANGELOG.md) と各 SDK README を参照。
+
+### `cmd/bench` で実 SLLM を評価
+
+```bash
+go build -o agent ./cmd/agent
+go run ./cmd/bench \
+    --dataset internal/bench/testdata/api_bank_subset.jsonl \
+    --max-turns 8 \
+    --model-profile gemma \
+    --tool-budget shell:1 \
+    --judge min_length:30 \
+    -v
+```
+
+20 タスクを実行して合格率 / 平均 score / max_turns 到達率を表示する。
 
 ## Quickstart
 
@@ -55,6 +87,36 @@ const result = await client.agentRun({ prompt: "こんにちは" });
 console.log(result.response);
 await client.close();
 ```
+
+### Swift SDK
+
+```swift
+// Package.swift dependencies:
+// .package(url: "https://github.com/tubasasakunn/agent-util.git", from: "0.5.0")
+
+import AIAgent
+
+let agent = Agent(config: AgentConfig(
+    binary: "./agent",
+    env: [
+        "SLLM_ENDPOINT": "http://localhost:8080/v1/chat/completions",
+        "SLLM_API_KEY": "sk-local",
+    ],
+    systemPrompt: "あなたは親切なアシスタントです。",
+    maxTurns: 10,
+    // v0.4/v0.5 暴走対策: tool 予算 + finish + ModelProfile
+    toolScope: ToolScopeConfig(toolBudget: ["shell": 1]),
+    modelProfile: ModelProfileConfig(name: "gemma")
+))
+try await agent.start()
+let response = try await agent.input("こんにちは")
+print(response)
+await agent.close()
+```
+
+Swift SDK は AOM (Agent Object Model) を完全実装しており、`fork()` / `branch()` /
+`batch()` / `context()` / `search()` などのコンポジション API が使える。詳細は
+[`sdk/swift/README.md`](sdk/swift/README.md) 参照。
 
 より実用的な例（ツール登録、ストリーミング、リモート Guard など）は
 [`examples/`](examples/) を参照。
