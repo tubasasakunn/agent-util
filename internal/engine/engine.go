@@ -1070,18 +1070,88 @@ func (e *Engine) buildMessages() []llm.Message {
 
 // buildReminder はリマインダーテキストを返す。
 // リマインダーセクションが未登録、閾値未到達、または内容が空の場合は空文字を返す。
+//
+// 3.4: 動的 reminder。base content が出るタイミングに加え、SLLM が同一ツールを
+// 連続呼んでいる/予算超過している場合は別途警告サフィックスを足す。これにより
+// 「reminder.content を細かく書かなくても」最低限の暴走対策が動く。
 func (e *Engine) buildReminder(historyLen int) string {
-	if e.reminderThreshold <= 0 {
+	var parts []string
+
+	// 1. 静的 reminder (base)
+	if e.reminderThreshold > 0 && historyLen >= e.reminderThreshold {
+		content, ok := e.promptBuilder.Resolve("reminder")
+		if ok && content != "" {
+			parts = append(parts, content)
+		}
+	}
+
+	// 2. 動的 reminder (3.4 Reflexion): 直近のツール呼び出しを観察して警告を添える
+	if dyn := e.buildDynamicReminder(); dyn != "" {
+		parts = append(parts, dyn)
+	}
+
+	if len(parts) == 0 {
 		return ""
 	}
-	if historyLen < e.reminderThreshold {
+	return strings.Join(parts, " ")
+}
+
+// buildDynamicReminder は実行中の状態を見て動的にリマインダー文を組み立てる (3.4)。
+//
+// 検出シナリオ:
+//   - 同一ツールが 2 回以上呼ばれている → 「もう {tool} は試した。別の手段か finish を選べ」
+//   - 予算超過したツールがある → 「{tool} は使用上限に達した。他のツールを使うか finish」
+//
+// 戻り値は空文字 (何もアラートなし) か、加えるべきリマインダー文。
+func (e *Engine) buildDynamicReminder() string {
+	if len(e.toolCalls) == 0 {
 		return ""
 	}
-	content, ok := e.promptBuilder.Resolve("reminder")
-	if !ok || content == "" {
-		return ""
+
+	// 予算超過したツール名を抽出
+	var exhausted []string
+	if e.toolScope != nil {
+		for name, limit := range e.toolScope.ToolBudget {
+			if limit > 0 && e.toolCalls[name] >= limit {
+				exhausted = append(exhausted, name)
+			}
+		}
 	}
-	return content
+
+	// 単に「同じツールを呼びすぎている」検出 (予算未設定でも警告は出す)
+	var repeated string
+	for name, count := range e.toolCalls {
+		if count >= 2 {
+			// 既に exhausted に入っているならスキップ (重複表示防止)
+			alreadyExhausted := false
+			for _, e2 := range exhausted {
+				if e2 == name {
+					alreadyExhausted = true
+					break
+				}
+			}
+			if !alreadyExhausted {
+				repeated = name
+				break
+			}
+		}
+	}
+
+	switch {
+	case len(exhausted) > 0:
+		return fmt.Sprintf(
+			"Note: tool(s) %v have reached their call limit and are no longer available. "+
+				"Use a different tool or call finish to wrap up.",
+			exhausted,
+		)
+	case repeated != "":
+		return fmt.Sprintf(
+			"Note: you have already called %q in this run. "+
+				"Avoid repeating it — pick a different tool or call finish.",
+			repeated,
+		)
+	}
+	return ""
 }
 
 // findLastUserIndex は history 内の最後の user メッセージのインデックスを返す。
