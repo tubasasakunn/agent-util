@@ -671,7 +671,19 @@
           "router": { "$ref": "#/components/schemas/RouterConfig" },
           "judge": { "$ref": "#/components/schemas/JudgeConfig" },
           "llm": { "$ref": "#/components/schemas/LLMConfig" },
-          "finish": { "$ref": "#/components/schemas/FinishConfig" }
+          "finish": { "$ref": "#/components/schemas/FinishConfig" },
+          "model_profile": { "$ref": "#/components/schemas/ModelProfileConfig" }
+        }
+      },
+      "ModelProfileConfig": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$id": "https://github.com/ai-agent/docs/schemas/ModelProfileConfig.json",
+        "title": "ModelProfileConfig",
+        "description": "Per-model profile: prompt template / stop tokens / parser tweaks (3.8). Built-in names: generic / gemma / llama / qwen.",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" }
         }
       },
       "FinishConfig": {

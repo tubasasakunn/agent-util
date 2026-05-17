@@ -140,7 +140,8 @@ type AgentConfigureParams struct {
 	Router *RouterConfig `json:"router,omitempty"`
 	Judge  *JudgeConfig  `json:"judge,omitempty"`
 	LLM    *LLMConfig    `json:"llm,omitempty"`
-	Finish *FinishConfig `json:"finish,omitempty"` // 3.3
+	Finish       *FinishConfig       `json:"finish,omitempty"`        // 3.3
+	ModelProfile *ModelProfileConfig `json:"model_profile,omitempty"` // 3.8
 }
 
 // LLMConfig はメイン LLM のドライバ設定。
@@ -189,6 +190,15 @@ type JudgeConfig struct {
 type FinishConfig struct {
 	// Enabled は false で無効化する (デフォルト true)。
 	Enabled *bool `json:"enabled,omitempty"`
+}
+
+// ModelProfileConfig はモデル別の prompt / parser / stop プロファイル (3.8)。
+//
+// Name に内蔵プロファイル名 ("gemma" / "llama" / "qwen" / "generic") を渡すと
+// Go コアの builtin が使われる。空 / "generic" なら調整なし。
+type ModelProfileConfig struct {
+	// Name は内蔵プロファイル名。
+	Name string `json:"name,omitempty"`
 }
 
 // DelegateConfig は delegate_task サブエージェントの設定。

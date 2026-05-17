@@ -254,6 +254,12 @@ func rebuildEngine(prev *engine.Engine, p *protocol.AgentConfigureParams, notifi
 		applied = append(applied, "finish")
 	}
 
+	// 3.8: ModelProfile を name から組み立てる
+	if p.ModelProfile != nil && p.ModelProfile.Name != "" {
+		opts = append(opts, engine.WithModelProfile(engine.ModelProfileByName(p.ModelProfile.Name)))
+		applied = append(applied, "model_profile")
+	}
+
 	// routerCompleter / goalJudge / loopType を引き継ぐ（configure で未指定の場合）
 	if p.Router == nil && prev.RouterCompleter() != nil {
 		opts = append(opts, engine.WithRouterCompleter(prev.RouterCompleter()))

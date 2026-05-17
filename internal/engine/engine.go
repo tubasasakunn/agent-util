@@ -67,6 +67,10 @@ type Engine struct {
 	// 3.3: finish 仮想ツールの自動注入。デフォルト true。
 	// false のときはルータープロンプトに finish を出さず、選んでも error 扱い。
 	finishEnabled bool
+
+	// 3.8: モデル別の prompt / parser / stop プロファイル。
+	// nil なら GenericProfile (調整なし)。
+	modelProfile *ModelProfile
 }
 
 // New は Engine を生成する。ツール名の重複など設定エラーは error で返す。
@@ -139,6 +143,7 @@ func New(completer llm.Completer, opts ...Option) (*Engine, error) {
 		routerCompleter:           cfg.routerCompleter,
 		goalJudge:                 cfg.goalJudge,
 		finishEnabled:             cfg.finishEnabled,
+		modelProfile:              cfg.modelProfile,
 	}
 
 	// Skills サポートの初期化。
@@ -205,6 +210,7 @@ func (e *Engine) Fork(opts ...Option) *Engine {
 		WithWorkDir(e.workDir),
 		WithCoordinatorEnabled(false), // ネスト再帰防止
 		WithFinishEnabled(e.finishEnabled),
+		WithModelProfile(e.modelProfile),
 		WithCoordinateMaxChars(e.coordinateMaxChars),
 		WithCoordinatorMaxParallelism(e.coordinatorMaxParallelism),
 		WithMaxStepRetries(e.maxStepRetries),
@@ -1008,11 +1014,12 @@ func (e *Engine) initPromptBuilder(cfg engineConfig) {
 
 	// ルーターの Instructions（router のみ、末尾近くに配置）
 	// Lost in the Middle 対策: JSON応答指示はユーザー入力に近い位置に配置
+	// 3.8: ModelProfile があれば JSON 出力強調文を差し替える
 	pb.Add(Section{
 		Key:      "instructions",
 		Priority: PriorityReminder - 1, // リマインダーの直前
 		Scope:    ScopeRouter,
-		Content:  routerInstructions(),
+		Content:  routerInstructions(e.modelProfile),
 		Required: true,
 	})
 

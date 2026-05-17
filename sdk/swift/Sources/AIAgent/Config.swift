@@ -192,6 +192,18 @@ public struct RouterConfig: Sendable, Codable {
     }
 }
 
+/// モデル別プロファイル (3.8)。
+///
+/// 内蔵プロファイル名: "gemma" / "llama" / "qwen" / "generic"。
+/// Go コア側で対応する内蔵 ModelProfile が当てられる。
+public struct ModelProfileConfig: Sendable, Codable {
+    public var name: String?
+
+    public init(name: String? = nil) {
+        self.name = name
+    }
+}
+
 /// finish 仮想ツールの設定 (3.3)。
 ///
 /// デフォルトで有効。LLM がツール選択として `finish(answer: ...)` を呼ぶと、
@@ -272,6 +284,8 @@ public struct CoreAgentConfig: Sendable {
     public var llm: LLMConfig?
     /// 3.3: finish 仮想ツールの有効/無効を制御。デフォルト nil = Go コア側のデフォルト (true) に従う。
     public var finish: FinishConfig?
+    /// 3.8: モデル別プロファイル。nil なら generic。
+    public var modelProfile: ModelProfileConfig?
 
     public init(
         maxTurns: Int? = nil,
@@ -291,7 +305,8 @@ public struct CoreAgentConfig: Sendable {
         router: RouterConfig? = nil,
         judge: JudgeConfig? = nil,
         llm: LLMConfig? = nil,
-        finish: FinishConfig? = nil
+        finish: FinishConfig? = nil,
+        modelProfile: ModelProfileConfig? = nil
     ) {
         self.maxTurns = maxTurns
         self.systemPrompt = systemPrompt
@@ -311,6 +326,7 @@ public struct CoreAgentConfig: Sendable {
         self.judge = judge
         self.llm = llm
         self.finish = finish
+        self.modelProfile = modelProfile
     }
 
     /// JSON-RPC `params` 辞書へ変換 (`None` は省略=omitempty)。
@@ -334,6 +350,7 @@ public struct CoreAgentConfig: Sendable {
         if let v = judge { obj["judge"] = encodeToJSON(v) }
         if let v = llm { obj["llm"] = encodeToJSON(v) }
         if let v = finish { obj["finish"] = encodeToJSON(v) }
+        if let v = modelProfile { obj["model_profile"] = encodeToJSON(v) }
         return .object(obj)
     }
 }

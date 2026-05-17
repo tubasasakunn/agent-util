@@ -11,6 +11,8 @@ type ChatRequest struct {
 	Tools          []Tool          `json:"tools,omitempty"`
 	ResponseFormat *ResponseFormat `json:"response_format,omitempty"`
 	Stream         bool            `json:"stream,omitempty"`
+	// Stop は OpenAI 互換の停止トークン。ModelProfile から注入される (3.8)。
+	Stop []string `json:"stop,omitempty"`
 }
 
 // Message はチャットメッセージ。

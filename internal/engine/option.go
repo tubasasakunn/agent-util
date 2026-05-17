@@ -50,6 +50,9 @@ type engineConfig struct {
 	// 3.3: finish 仮想ツールの自動注入 (デフォルト true)。
 	// defaultEngineConfig() で true に設定される。WithFinishEnabled(false) で無効化。
 	finishEnabled bool
+
+	// 3.8: モデル別 prompt / parser プロファイル。nil なら GenericProfile。
+	modelProfile *ModelProfile
 }
 
 // StepEvent はエージェントループの各ステップ完了時に発火するイベント。
@@ -103,6 +106,12 @@ func defaultEngineConfig() engineConfig {
 // ケースを軽減する。AgentConfig レベルでオフにしたい場合だけ false を指定。
 func WithFinishEnabled(enabled bool) Option {
 	return func(c *engineConfig) { c.finishEnabled = enabled }
+}
+
+// WithModelProfile はモデル別の prompt / parser / stop プロファイルを設定する (3.8)。
+// nil なら GenericProfile (調整なし) として扱う。
+func WithModelProfile(p *ModelProfile) Option {
+	return func(c *engineConfig) { c.modelProfile = p }
 }
 
 // WithMaxTurns は1回の Run() で許可する最大ターン数を設定する。

@@ -24,6 +24,10 @@ func (e *Engine) routerStep(ctx context.Context) (*routerResponse, *llm.Usage, e
 		Messages:       msgs,
 		ResponseFormat: &llm.ResponseFormat{Type: "json_object"},
 	}
+	// 3.8: ModelProfile から StopTokens を注入
+	if e.modelProfile != nil && len(e.modelProfile.StopTokens) > 0 {
+		req.Stop = append(req.Stop, e.modelProfile.StopTokens...)
+	}
 
 	// 3.1: ラッパー側 LLM 出力制約のヒントを ctx に載せる
 	ctx = llm.WithConstraints(ctx, e.buildRouterConstraints())
@@ -39,6 +43,12 @@ func (e *Engine) routerStep(ctx context.Context) (*routerResponse, *llm.Usage, e
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("router step: %w", err)
+	}
+
+	// 3.8: <think>...</think> ブロック (Qwen / DeepSeek-R1 系) を strip
+	if e.modelProfile != nil && e.modelProfile.StripThinkTags && len(resp.Choices) > 0 {
+		stripped := stripThinkTags(resp.Choices[0].Message.ContentString())
+		resp.Choices[0].Message.Content = llm.StringPtr(stripped)
 	}
 
 	var rr routerResponse
@@ -209,7 +219,12 @@ Parameters:
 }
 
 // routerInstructions はルーターの指示テキストを返す。
-func routerInstructions() string {
+// 3.8: ModelProfile を渡すと、JSON 出力強調文をモデル別に差し替える。
+func routerInstructions(profile *ModelProfile) string {
+	jsonHint := "Respond with valid JSON only."
+	if profile != nil && profile.RouterJSONOnlyHint != "" {
+		jsonHint = profile.RouterJSONOnlyHint
+	}
 	return `## Instructions
 
 Based on the user's request and conversation history, select the most appropriate tool to use.
@@ -230,6 +245,6 @@ IMPORTANT: Never use a tool to deliver your final answer. Tools gather informati
 You MUST respond with a JSON object in this exact format:
 {"tool": "<tool_name or none>", "arguments": {<tool arguments>}, "reasoning": "<brief explanation>"}
 
-Respond with valid JSON only.
+` + jsonHint + `
 `
 }
