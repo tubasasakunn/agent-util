@@ -2,7 +2,7 @@
 id: "025"
 title: DSPy 風 systemPrompt 最適化器を別パッケージで提供する
 date: 2026-05-17
-status: proposed
+status: accepted
 ---
 
 ## コンテキスト

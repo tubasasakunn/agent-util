@@ -1,20 +1,17 @@
-// Package optimizer は systemPrompt の機械的最適化器を提供する (ADR-025)。
+// Package optimizer は systemPrompt の機械的最適化器 (ADR-025)。
 //
-// v0.4.0 ではスケルトン:
-//   - Optimizer interface と OptimizeResult 型
-//   - SimpleOptimizer.Compile (variant 生成は未実装、TODO 付き)
+// v0.5.0 でフル実装:
+//   - SimpleOptimizer.Compile: seed + N mutations × bench.Case で全評価、ベスト返却
+//   - BenchEvaluator: 実 Agent を起動して各 case を実行する Evaluator 実装
 //
-// フル実装は v0.6.0 以降:
-//   - 決定論的 mutation で N 個の variant を生成
-//   - bench.Case を回してスコア集計
-//   - ベストを返す
-//
-// DSPy (Khattab et al. 2023, arXiv:2310.03714) の MIPRO に近い構造を目指す。
+// DSPy (Khattab et al. 2023, arXiv:2310.03714) の MIPRO に近いが、本実装は
+// 決定論的 mutation のみ。LLM rewrite による variant 生成は将来の拡張。
 package optimizer
 
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"ai-agent/internal/bench"
 )
@@ -30,33 +27,32 @@ type OptimizeResult struct {
 	BestPrompt string
 	// BestScore は BestPrompt の平均スコア (0.0〜1.0)。
 	BestScore float64
-	// Trials は試行履歴 (variant 数だけ)。
+	// Trials は試行履歴 (variant 数だけ)。スコア降順でソート。
 	Trials []OptimizeTrial
 }
 
 // OptimizeTrial は 1 variant 分の試行結果。
 type OptimizeTrial struct {
-	Prompt  string
-	Score   float64
-	PerCase []bench.CaseResult
+	// Strategy はこの variant を生成した strategy の名前 (空なら "seed")。
+	Strategy string
+	Prompt   string
+	Score    float64
+	PerCase  []bench.CaseResult
 }
 
-// SimpleOptimizer は決定論的 mutation で variant を生成する基本実装 (v0.6.0 で完成予定)。
-//
-// v0.4.0 ではフル実装ではなく、interface 確認用のスタブ:
-//   - Compile は「seed をそのまま BestPrompt として返す」だけ
-//   - Trials は空
+// SimpleOptimizer は決定論的 mutation で variant を生成する基本実装。
 type SimpleOptimizer struct {
-	// MaxVariants は試す variant の最大数。v0.6.0 で使う。
+	// MaxVariants は試す variant の最大数 (seed 含む)。0 なら AllStrategies 全てを使う。
 	MaxVariants int
-	// Evaluator は variant ごとに benchmark を回す関数。v0.6.0 で必須化。
+	// Evaluator は variant ごとに benchmark を回す関数。必須。
 	Evaluator Evaluator
+	// Strategies は variant 生成戦略のリスト。nil なら AllStrategies を使う。
+	Strategies []MutationStrategy
+	// IncludeSeed が true なら seed そのものも 1 trial として評価する (推奨)。
+	IncludeSeed bool
 }
 
 // Evaluator は 1 prompt × 全 case を評価する責務。
-//
-// v0.6.0 では Agent を起動して各 case を実行し、CaseResult を集める実装を渡す。
-// v0.4.0 ではテストで stub を使う。
 type Evaluator interface {
 	Evaluate(ctx context.Context, prompt string, cases []bench.Case) ([]bench.CaseResult, error)
 }
@@ -64,37 +60,82 @@ type Evaluator interface {
 // NewSimpleOptimizer はデフォルト設定の SimpleOptimizer を返す。
 func NewSimpleOptimizer(eval Evaluator) *SimpleOptimizer {
 	return &SimpleOptimizer{
-		MaxVariants: 8,
+		MaxVariants: 0,
 		Evaluator:   eval,
+		Strategies:  nil,
+		IncludeSeed: true,
 	}
 }
 
 // Compile は seed prompt と評価ケースから最良 prompt を見つける。
 //
-// v0.4.0 のスタブ実装:
-//   - variant 生成なし
-//   - seed をそのまま返す (Evaluator が nil でも動く)
-//
-// v0.6.0 で variants.go の MutatePrompt 系を呼んで多変種化する予定。
+//   - seed が空ならエラー
+//   - Evaluator が nil なら「seed を BestPrompt として返すだけ」(skeleton 互換)
+//   - そうでなければ seed + variants の各 prompt で benchmark を回し、平均スコア
+//     が最も高い prompt を BestPrompt として返す
 func (o *SimpleOptimizer) Compile(ctx context.Context, seed string, cases []bench.Case) (*OptimizeResult, error) {
 	if seed == "" {
 		return nil, fmt.Errorf("optimizer: seed prompt is empty")
 	}
-	// v0.4 stub: seed を BestPrompt として返すだけ。
-	// Evaluator があれば 1 trial だけ走らせる (動作確認用)。
-	result := &OptimizeResult{BestPrompt: seed}
-	if o.Evaluator != nil {
-		per, err := o.Evaluator.Evaluate(ctx, seed, cases)
-		if err != nil {
-			return result, fmt.Errorf("evaluate seed: %w", err)
+	if o.Evaluator == nil {
+		// skeleton 互換 (v0.4)
+		return &OptimizeResult{BestPrompt: seed}, nil
+	}
+
+	// 試行する prompt のリストを組み立てる
+	type candidate struct {
+		strategy string
+		prompt   string
+	}
+	var cands []candidate
+	if o.IncludeSeed {
+		cands = append(cands, candidate{strategy: "seed", prompt: seed})
+	}
+	strats := o.Strategies
+	if strats == nil {
+		strats = AllStrategies
+	}
+	for _, fn := range strats {
+		cands = append(cands, candidate{
+			strategy: strategyName(fn),
+			prompt:   fn(seed),
+		})
+		if o.MaxVariants > 0 && len(cands) >= o.MaxVariants {
+			break
 		}
-		score := averageScore(per)
-		result.BestScore = score
-		result.Trials = []OptimizeTrial{{
-			Prompt:  seed,
-			Score:   score,
-			PerCase: per,
-		}}
+	}
+
+	// 各 candidate で benchmark
+	trials := make([]OptimizeTrial, 0, len(cands))
+	for _, c := range cands {
+		select {
+		case <-ctx.Done():
+			return &OptimizeResult{Trials: trials}, ctx.Err()
+		default:
+		}
+		per, err := o.Evaluator.Evaluate(ctx, c.prompt, cases)
+		if err != nil {
+			return &OptimizeResult{Trials: trials}, fmt.Errorf("evaluate %s: %w", c.strategy, err)
+		}
+		trials = append(trials, OptimizeTrial{
+			Strategy: c.strategy,
+			Prompt:   c.prompt,
+			Score:    averageScore(per),
+			PerCase:  per,
+		})
+	}
+
+	// スコア降順でソート
+	sort.SliceStable(trials, func(i, j int) bool {
+		return trials[i].Score > trials[j].Score
+	})
+
+	result := &OptimizeResult{Trials: trials}
+	if len(trials) > 0 {
+		result.BestPrompt = trials[0].Prompt
+		result.BestScore = trials[0].Score
+	} else {
+		result.BestPrompt = seed
 	}
 	return result, nil
 }
@@ -109,4 +150,27 @@ func averageScore(results []bench.CaseResult) float64 {
 		sum += r.Score
 	}
 	return sum / float64(len(results))
+}
+
+// strategyName は MutationStrategy 関数値の名前を取り出す best-effort 関数。
+// reflection を避けるため、AllStrategies に対応する文字列マップを使う。
+func strategyName(fn MutationStrategy) string {
+	for name, f := range knownStrategyNames {
+		// 関数値の比較はできないので、適用結果で同定する代わりに pointer-key map を使う。
+		// ここでは fn 自体を呼んで結果を比較する暫定実装。
+		// (Go では関数値の比較が許されていないため reflect.ValueOf(fn).Pointer() で代替)
+		if sameFunc(fn, f) {
+			return name
+		}
+	}
+	return "custom"
+}
+
+// knownStrategyNames は AllStrategies の関数値と名前の対応表。
+// variants.go で AllStrategies を更新したらここも同期する。
+var knownStrategyNames = map[string]MutationStrategy{
+	"json_only_hint":   AppendJSONOnlyHint,
+	"prepend_role":     PrependSystemRole,
+	"append_few_shot":  AppendFewShot,
+	"emphasize_none":   EmphasizeNoneRoute,
 }

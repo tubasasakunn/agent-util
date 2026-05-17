@@ -1,6 +1,15 @@
 package optimizer
 
-import "strings"
+import (
+	"reflect"
+	"strings"
+)
+
+// funcPointer は MutationStrategy の関数ポインタを uintptr で取り出す。
+// strategyName での同定に使う。
+func funcPointer(fn MutationStrategy) uintptr {
+	return reflect.ValueOf(fn).Pointer()
+}
 
 // MutationStrategy は seed prompt から variant を生成する関数 (v0.6.0 以降)。
 //
@@ -54,3 +63,15 @@ var AllStrategies = []MutationStrategy{
 func IsTrivialPrompt(s string) bool {
 	return len(strings.TrimSpace(s)) < 10
 }
+
+// sameFunc は 2 つの MutationStrategy が同じ関数か (reflect 経由) を判定する。
+//
+// strategyName が AllStrategies 内の名前を引くために使う。利用者が自前で
+// MutationStrategy を渡した場合は "custom" になる。
+func sameFunc(a, b MutationStrategy) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return funcPointer(a) == funcPointer(b)
+}
+
