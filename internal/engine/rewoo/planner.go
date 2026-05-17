@@ -12,9 +12,9 @@ import (
 // LLM を 1 回だけ呼んで Plan を取得する。LLM 呼び出し抽象は PlannerLLM interface
 // として外部から渡す (engine から llm.Completer をラップしたものを渡す)。
 type Planner struct {
-	llm           PlannerLLM
-	systemPrompt  string
-	availableDef  string // ツール定義のテキスト (ScopedFormatForPromptWithCalls の出力)
+	llm          PlannerLLM
+	systemPrompt string
+	availableDef string // ツール定義のテキスト (ScopedFormatForPromptWithCalls の出力)
 }
 
 // PlannerLLM は Planner が使う LLM 抽象。
