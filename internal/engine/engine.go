@@ -451,6 +451,11 @@ func (e *Engine) Run(ctx context.Context, input string) (*Result, error) {
 		}
 	}
 
+	// 3.6 ReWOO ループ (ADR-024): Planner → Executor → Solver の 3 段
+	if e.loopType == LoopTypeReWOO {
+		return e.rewooRun(ctx, input)
+	}
+
 	// E2: ラッパー側 KV cache のヒント用に agent.run スコープの session_id を発番。
 	// ctx に載せると ChatCompletion 経路を通じて RemoteCompleter まで届く。
 	ctx = llm.WithSessionID(ctx, newSessionID())

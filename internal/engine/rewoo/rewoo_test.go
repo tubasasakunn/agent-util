@@ -3,6 +3,7 @@ package rewoo
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -45,21 +46,62 @@ func TestExecutor_RunSequential(t *testing.T) {
 	}
 }
 
-func TestSolver_Solve(t *testing.T) {
+func TestSolver_FallbackWithoutLLM(t *testing.T) {
 	plan := Plan{Steps: []PlanStep{{ID: "s1", Tool: "calculator"}}}
 	executions := []Execution{
 		{StepID: "s1", Tool: "calculator", Result: "42"},
 	}
-	out := NewSolver().Solve(plan, executions)
+	out, err := NewSolver(nil).Solve(context.Background(), "compute", plan, executions)
+	if err != nil {
+		t.Fatalf("solve: %v", err)
+	}
 	if !strings.Contains(out, "s1 (calculator): 42") {
 		t.Errorf("Solve output missing expected line: %s", out)
 	}
 }
 
 func TestSolver_EmptyExecutions(t *testing.T) {
-	out := NewSolver().Solve(Plan{}, nil)
+	out, err := NewSolver(nil).Solve(context.Background(), "", Plan{}, nil)
+	if err != nil {
+		t.Fatalf("solve: %v", err)
+	}
 	if out != "" {
 		t.Errorf("empty input → empty output, got %q", out)
+	}
+}
+
+type stubSolverLLM struct {
+	out string
+	err error
+}
+
+func (s *stubSolverLLM) Complete(_ context.Context, _, _ string) (string, error) {
+	return s.out, s.err
+}
+
+func TestSolver_WithLLM(t *testing.T) {
+	plan := Plan{Steps: []PlanStep{{ID: "s1", Tool: "calc"}}}
+	executions := []Execution{{StepID: "s1", Tool: "calc", Result: "8"}}
+	solver := NewSolver(&stubSolverLLM{out: "Result is 8."})
+	out, err := solver.Solve(context.Background(), "3 + 5", plan, executions)
+	if err != nil {
+		t.Fatalf("solve: %v", err)
+	}
+	if out != "Result is 8." {
+		t.Errorf("out = %q, want LLM output", out)
+	}
+}
+
+func TestSolver_LLMFailureFallsBack(t *testing.T) {
+	plan := Plan{Steps: []PlanStep{{ID: "s1", Tool: "calc"}}}
+	executions := []Execution{{StepID: "s1", Tool: "calc", Result: "8"}}
+	solver := NewSolver(&stubSolverLLM{err: fmt.Errorf("llm down")})
+	out, err := solver.Solve(context.Background(), "compute", plan, executions)
+	if err != nil {
+		t.Fatalf("solve: %v", err)
+	}
+	if !strings.Contains(out, "s1 (calc): 8") {
+		t.Errorf("expected fallback aggregate, got %q", out)
 	}
 }
 

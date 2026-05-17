@@ -2,7 +2,7 @@
 id: "024"
 title: ReWOO ループ (Planner / Executor / Solver) を LoopType に追加する
 date: 2026-05-17
-status: proposed
+status: accepted
 ---
 
 ## コンテキスト
@@ -40,7 +40,7 @@ ReWOO (Xu et al. 2023, arXiv:2305.18323) は別アプローチ:
 
 ## 判断
 
-**B を採用する** (v0.4.0 では skeleton + ADR、フル実装は v0.5.0)。
+**B を採用する**。v0.4.0 で skeleton を入れ、v0.5.0 でフル実装。
 
 ### スケルトン構成 (v0.4 で push)
 

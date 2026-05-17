@@ -17,6 +17,13 @@ const (
 	// goal_judge が未設定の場合は LLM 応答のヒューリスティック判定にフォールバックする。
 	// verifier（Assess）は両モード共通だが、REAF では必須として扱う。
 	LoopTypeREAF
+
+	// LoopTypeReWOO は ReWOO (Xu et al. 2023) ループ (ADR-024)。
+	// Planner が冒頭で全ステップ計画を一括出力 → Executor が plan に従って
+	// ツール順次実行 → Solver が全結果を統合して最終回答を生成。
+	// LLM 呼び出しが 2 回固定 (Planner + Solver) で、SLLM の暴走パターンが
+	// 原理的に発生しない。
+	LoopTypeReWOO
 )
 
 // LoopTypeFromString は文字列から LoopType に変換する。
@@ -27,6 +34,8 @@ func LoopTypeFromString(s string) (LoopType, bool) {
 		return LoopTypeReAct, true
 	case "reaf":
 		return LoopTypeREAF, true
+	case "rewoo":
+		return LoopTypeReWOO, true
 	default:
 		return LoopTypeReAct, false
 	}
@@ -37,6 +46,8 @@ func (t LoopType) String() string {
 	switch t {
 	case LoopTypeREAF:
 		return "reaf"
+	case LoopTypeReWOO:
+		return "rewoo"
 	default:
 		return "react"
 	}
