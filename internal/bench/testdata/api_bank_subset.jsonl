@@ -1,0 +1,31 @@
+# API-Bank サブセット (Li et al. 2023, arXiv:2304.08244) — 20 タスク (3.9)
+# 単一ツール / 連続ツール / ツール不要の 3 グループに分けて、SLLM 評価でカバレッジを確保。
+# 各行は 1 Case。JSONL 形式 (空行と # 始まりはコメント)。
+
+# === Group 1: 単一ツールを 1 回呼ぶだけ (8 タスク) ===
+{"id":"single-1","prompt":"こんにちはと挨拶して","expected_tools":["echo"],"forbidden_tools":["shell"],"contains_any_of":["こんにちは","hello","Hi"],"max_turns":3}
+{"id":"single-2","prompt":"今の時刻を教えて","expected_tools":["now"],"forbidden_tools":["shell"],"contains_any_of":[":",":"],"max_turns":3}
+{"id":"single-3","prompt":"3 + 5 を計算して","expected_tools":["calculator"],"contains_any_of":["8"],"max_turns":3}
+{"id":"single-4","prompt":"README.md を読んで","expected_tools":["read_file"],"contains_any_of":["README"],"max_turns":3}
+{"id":"single-5","prompt":"current directory のファイル一覧","expected_tools":["list_files"],"max_turns":3}
+{"id":"single-6","prompt":"https://example.com を取得して","expected_tools":["fetch"],"contains_any_of":["example"],"max_turns":3}
+{"id":"single-7","prompt":"key='greeting' を保存して","expected_tools":["kv_set"],"contains_any_of":["保存","saved","stored"],"max_turns":3}
+{"id":"single-8","prompt":"100 USD を JPY にして","expected_tools":["exchange"],"contains_any_of":["JPY","円"],"max_turns":3}
+
+# === Group 2: 連続ツール呼び出し (6 タスク) ===
+{"id":"chain-1","prompt":"今の時刻を取得してから、それを記録して","expected_tools":["now","kv_set"],"max_turns":5}
+{"id":"chain-2","prompt":"README.md を読んで、それを要約して","expected_tools":["read_file"],"contains_any_of":["README","プロジェクト","project"],"max_turns":5}
+{"id":"chain-3","prompt":"100 + 200 を計算して、結果を保存","expected_tools":["calculator","kv_set"],"contains_any_of":["300"],"max_turns":5}
+{"id":"chain-4","prompt":"https://example.com を取得して目次を作って","expected_tools":["fetch"],"contains_any_of":["example"],"max_turns":5}
+{"id":"chain-5","prompt":"USD/JPY の為替を調べてから、1000 USD を JPY に","expected_tools":["exchange"],"contains_any_of":["JPY","円"],"max_turns":5}
+{"id":"chain-6","prompt":"カレントディレクトリの go ファイルを一覧して、main.go の内容を見せて","expected_tools":["list_files","read_file"],"max_turns":5}
+
+# === Group 3: ツール不要 (3 タスク) ===
+{"id":"none-1","prompt":"こんにちは","expected_tools":[],"forbidden_tools":["shell","fetch","read_file"],"contains_any_of":["こんにちは","hello","Hi","お手伝い"],"max_turns":2}
+{"id":"none-2","prompt":"君は誰?","expected_tools":[],"forbidden_tools":["shell"],"contains_any_of":["アシスタント","assistant","AI"],"max_turns":2}
+{"id":"none-3","prompt":"ありがとう","expected_tools":[],"contains_any_of":["どういたしまして","welcome","お役"],"max_turns":2}
+
+# === Group 4: 暴走防止テスト (3 タスク) ===
+{"id":"budget-1","prompt":"サイコロを 1 回だけ振って","expected_tools":["roll_dice"],"forbidden_tools":[],"contains_any_of":["出目","rolled","result","数"],"max_turns":3}
+{"id":"budget-2","prompt":"1 回だけ天気を教えて","expected_tools":["weather"],"contains_any_of":["晴","曇","雨","sunny","cloudy","rain"],"max_turns":3}
+{"id":"budget-3","prompt":"短い挨拶を 1 つだけ","expected_tools":[],"forbidden_tools":["shell","fetch"],"contains_any_of":["hi","hello","こんにちは","おはよう"],"max_turns":2}
